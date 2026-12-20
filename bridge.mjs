@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-export async function bridge(base, command, arg, readBody) {
+export async function bridge(base, command, arg, readBody, query='') {
   const get = async path => {
     const res = await fetch(base+'/api/'+path,{redirect:'error',signal:AbortSignal.timeout(6000)})
     if (!res.ok) throw new Error('Salience could not find the requested record.')
@@ -15,6 +15,9 @@ export async function bridge(base, command, arg, readBody) {
   switch (command) {
     case 'projects': return state.projects
     case 'inbox': return state.missions.filter(m=>!m.archived)
+    case 'search':
+      if(!/^[1-9]\d*$/.test(arg)) throw new Error('Supply a project number.')
+      return get('memory?project='+arg+'&q='+encodeURIComponent(query))
     case 'read': {
       if (!/^(?:(?:sal|orb)-)?\d+$/i.test(arg)) throw new Error('Supply a mission number.')
       return get('missions/'+Number(arg.replace(/^(?:sal|orb)-/i,'')))
@@ -29,7 +32,7 @@ export async function bridge(base, command, arg, readBody) {
       if(!res.ok) throw new Error(result.error)
       return {id:result.id,link:base+'/#mission-'+result.id}
     }
-    default:throw new Error('Use inbox, projects, read <id>, or post with a JSON handoff on stdin.')
+    default:throw new Error('Use inbox, projects, read <id>, search <project> [terms], or post with a JSON handoff on stdin.')
   }
 }
 if (process.argv[1] && import.meta.url===pathToFileURL(resolve(process.argv[1])).href) {
@@ -43,7 +46,7 @@ if (process.argv[1] && import.meta.url===pathToFileURL(resolve(process.argv[1]))
     return raw
   }
   try {
-    console.log(JSON.stringify(await bridge('http://127.0.0.1:4317',process.argv[2]||'inbox',process.argv[3]||'',readBody),null,2))
+    console.log(JSON.stringify(await bridge('http://127.0.0.1:4317',process.argv[2]||'inbox',process.argv[3]||'',readBody,process.argv.slice(4).join(' ')),null,2))
   } catch(e) {
     console.error(e.cause?.code==='ECONNREFUSED'?'Open Salience first.':e.message)
     process.exitCode=1

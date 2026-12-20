@@ -4,6 +4,7 @@
 *.sqlite
 *.sqlite-*
 SAL-*.json
+SAL-*.patch
 ORB-*.json
 
 # Local tooling and test fixtures

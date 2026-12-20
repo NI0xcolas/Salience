@@ -1,92 +1,113 @@
-# Salience
+# <img src="public/salience.svg" width="40" alt=""> Salience
 
-Salience is a local inbox for agent reports, source changes and decisions. Open a mission to see what ran, inspect its evidence and record whether the result holds up.
+Run code reviews in parallel, inspect proposed changes, and see which checks passed. Salience puts each assignment, its evidence, and your decisions in one local inbox.
 
-![Salience inbox with a mission selected in the reading pane](docs/inbox.png)
+[Download ZIP](https://github.com/NI0xcolas/Salience/archive/refs/heads/main.zip) · [Launch](#launch-salience) · [Try your first mission](#run-your-first-mission) · [Features](#features) · [Eval cards](#read-an-eval-card) · [Guide](docs/guide.md)
 
-## Start locally
+![Salience inbox showing two decisions waiting for review](docs/inbox.png)
 
-Use **Node.js 24 or newer**. Salience uses built-in Node.js modules and SQLite. You can inspect files and review reports without installing packages or signing in to a model provider.
+## Launch Salience
 
-Place Salience in a local folder alongside the projects you want to inspect. On Windows, double-click **Open Salience.cmd**. From a terminal in the repository root, run
+Install [Node.js 24 or newer](https://nodejs.org/en/download). The first mission runs locally. You don’t need a Codex account or an API key.
 
-```sh
-node --disable-warning=ExperimentalWarning server.mjs
-```
+**On Windows**
 
-Open [127.0.0.1:4317](http://127.0.0.1:4317/) and leave the terminal open. Closing a browser tab keeps the queue running. To shut down, finish or stop pending work and use **Settings → Stop server**.
+1. [Download the ZIP](https://github.com/NI0xcolas/Salience/archive/refs/heads/main.zip) and choose **Extract All**. Use a local folder outside OneDrive.
+2. Open the extracted folder containing `package.json`. Double-click **Open Salience.cmd**.
+3. Leave the terminal open. If the browser doesn’t open, go to **[127.0.0.1:4317](http://127.0.0.1:4317/)**.
 
-## Compare your first project
-
-1. **Connect a folder.** Salience starts with its own source tree. Use the plus button beside **Projects** to add a sibling folder. For example, if the app lives in `work/Salience`, enter `example` to connect `work/example`. Use a real local directory. Links and OneDrive paths are unsupported.
-2. **Set a baseline.** Create a mission with **Local inspector**, choose the project and run the scan. Inspect the file list in **Evidence** before accepting the snapshot.
-3. **Scan again.** Review added, modified and removed paths. You decide when to replace the baseline. Your source files stay untouched.
-
-After accepting a baseline, you can enable **Source watch** in Settings. While the server runs, it checks roughly every 15 minutes and sends changes to the inbox. It waits for you to resolve the previous comparison and pauses on errors.
-
-To keep a sibling folder out of the project picker, list its folder name on a line in `.salienceignore` in the app folder. The file stays local and supports exact names only.
-
-### What each runner checks
-
-| Runner | Scope | Limits |
-| --- | --- | --- |
-| Local inspector | Compares hashes of eligible source and documentation files. It never runs the project. | Skips files over 1 MiB, hidden entries, links and selected dependency, data and credential paths. Stops at 64 MiB total, 15,000 entries or 24 directory levels. |
-| Codex CLI | Starts a new read-only review using an installed, signed-in CLI. Each review requires confirmation. | A review can send project context to the model provider and consume quota. The time limit is 20 minutes. |
-
-Use trusted projects. File exclusions cannot identify all secrets. Jobs run one at a time, with up to 12 active or queued missions. After a restart, check the timeline of any interrupted job before retrying it.
-
-## Evaluate a result
-
-**Completed** means the runner finished. The **Eval** tab shows which checks passed and what remains unverified. A source comparison can establish that files match a baseline. It cannot establish that the code works.
-
-For a report, read the assignment and evidence, resolve any open decision, then record a verdict and your reason. Passing a report requires attached evidence and explicit human review. The timeline retains earlier verdicts.
-
-Open [Evals](http://127.0.0.1:4317/#evals) to compare runs within a project, including archived missions. Scans are grouped together. Codex reviews match by assignment and parent mission, handoffs by title. Select a run ID to inspect the underlying evidence.
-
-## Send a handoff
-
-While the server is running, use the bridge from the repository root to inspect the inbox or send findings from another tool.
+**From a terminal**
 
 ```sh
-node bridge.mjs projects
-node bridge.mjs inbox
-node bridge.mjs read SAL-001
+git clone https://github.com/NI0xcolas/Salience.git
+cd Salience
+npm start
 ```
 
-To create a mission, pipe JSON to `node bridge.mjs post`. This PowerShell example asks for a decision on project 1.
+Open **[127.0.0.1:4317](http://127.0.0.1:4317/)**. If you already extracted the ZIP, run `npm start` in that folder. No `npm install` step is needed.
 
-```powershell
-@'
-{
-  "project": 1,
-  "title": "Review the release checklist",
-  "brief": "Choose which check to run first.",
-  "evidence": "The test suite covers stale approvals and recovery after a restart.",
-  "question": "Which check should we repeat?",
-  "options": ["Stale approval", "Restart recovery"],
-  "requestId": "release-check-001"
-}
-'@ | node bridge.mjs post
-```
+Closing the tab leaves the server running. To stop it, finish or stop queued and active work, then choose **Settings → Stop server**.
 
-Use the project ID from `projects`. Reusing a request ID returns the original mission. The bridge can read records and post handoffs. Decisions and model launches stay in the app.
+## Run your first mission
 
-## Local data
+A **mission** is one assignment and its results. Try checking Salience itself. You can leave the two setup decisions in the inbox for later.
 
-Salience listens on the loopback interface without user accounts. Other processes on the same computer can access it. Keep the port private.
+1. Click **New mission** or press `N`. Leave the current project selected.
+2. Under **Runner**, choose **Integrity check · local**. Set the title to `Check the Salience source`.
+3. Expand **File checks** and paste these two lines.
 
-The unencrypted SQLite database lives in `.orbit/orbit.sqlite` under the app folder. Stop the server before backing up the whole `.orbit/` directory. Archiving keeps the record. Exports can include file paths, hashes, private notes and decisions. Check exports before sharing them.
+   ```text
+   README.md | exists
+   server.mjs | contains | createServer
+   ```
 
-## Run the tests
+4. Click **Run checks**. When the mission finishes, open the **Eval** tab.
 
-Set `SALIENCE_TEST_SCRATCH` to an existing, writable local directory. This PowerShell example creates an ignored folder for the fixtures.
+On an unmodified checkout, expect **4 of 4 checks passed**. Salience verifies the source copy, parses JavaScript and JSON, finds the README, and confirms that `server.mjs` contains `createServer`. It runs no project code.
 
-```powershell
-$env:SALIENCE_TEST_SCRATCH = (New-Item -ItemType Directory -Force -Path .salience-test).FullName
-node --disable-warning=ExperimentalWarning --test
-```
+To compare two runs, choose **Overview → Run checks again → Run checks**. Keep the same rules. Open **Eval** on the new mission and scroll to **Run history**.
 
-The tests use disposable project files and simulated Codex events. They make no model requests.
+## Features
+
+| I want to… | Where to go |
+| --- | --- |
+| See what needs my decision | **Inbox → Needs you**. Read the assignment, evidence, and timeline together. |
+| Find changes since a known point | **New mission → Source comparison**. Review added, changed, and removed files before updating the baseline. |
+| Check files without a model | **New mission → Integrity check**. Verify the copy, JavaScript and JSON syntax, and your own file rules. |
+| Ask Codex to investigate | [**New mission → Codex review**](docs/guide.md#try-a-codex-review). Get a read-only report with evidence and any questions. |
+| Review proposed edits | [**New mission → Codex draft**](docs/guide.md#review-a-patch-or-resume-a-draft). Inspect and download a patch. Salience leaves the original project untouched. |
+| Run work in parallel | **Settings → Parallel workers**. Choose 1–4 workers, with two by default. Each review, draft, or check gets its own source copy. |
+| Reuse what I’ve learned | [**Memory**](docs/guide.md#share-project-memory-with-a-mission). Search reports and decisions, or save a project fact for future missions. |
+| Repeat a check or review | [**Automations**](docs/guide.md#schedule-checks-and-reviews). Set a schedule or trigger on a changed scan, then choose a run limit. |
+| Pick up interrupted work | **Overview**. Continue from a saved checkpoint or start a fresh attempt. |
+| Send findings from another tool | Use the [terminal bridge](docs/guide.md#send-a-handoff) to post a report or ask for a decision. |
+
+## Read an eval card
+
+**Completed** means the runner finished. **Passed** means the checks on that card succeeded. A syntax check alone cannot tell you whether the feature works.
+
+Open **Eval** inside a mission for each check, its result, and supporting evidence. Open **Evals** in the sidebar to filter all missions by verdict. Select a run ID in **Run history** to inspect the earlier result.
+
+| Verdict | What to do |
+| --- | --- |
+| Pending | Check the timeline or answer the question in **Overview**. |
+| Needs review | Inspect the evidence. For a report or draft, use **Record verdict** and explain your decision. |
+| Failed | Read the reason under the failed check. Fix the issue and repeat the mission. |
+| Passed | Read what the card covered before relying on the result. |
+
+Codex reports, drafts, research briefs, and handoffs need evidence and a human verdict to pass. A failed required check blocks a passing verdict. Answering a question records your decision. It does not launch another run.
+
+![Two matching integrity checks in Evals, with the four checks and both runs visible](docs/eval-card.png)
+
+## Connect your own project
+
+Put the two folders next to each other. For example, if Salience lives in `work/Salience` and your project lives in `work/my-app`, enter just `my-app`.
+
+1. Click **+** beside **Projects**, enter the folder name, and select **Connect project**. Connecting saves the path without starting work.
+2. Choose **New mission → Source comparison · local**, select your project, and click **Run local scan**.
+3. Review the included paths in **Evidence**. In **Overview**, choose **Accept baseline → Confirm choice** to save a reference for later comparisons.
+4. Edit a file in your project and select **Scan again**. You decide when to replace the baseline.
+
+**Settings → Source watch** checks for changes about every 15 minutes while Salience runs. It waits for you to resolve the last comparison. A watch can trigger an enabled automation.
+
+## Use Codex
+
+Install the [Codex CLI](https://github.com/openai/codex), sign in, then restart Salience. Choose **Codex review** to investigate a question or **Codex draft** to propose edits. For a first review, try asking about Salience itself.
+
+> What happens when I pause an automation while a run is queued? Show me the code and the test that cover it.
+
+Codex can send project content to the model provider and use your allowance. Start with a trusted project. Review the [file exclusions and privacy limits](docs/guide.md#scope-and-privacy) before enabling model runs.
+
+## Troubleshooting
+
+| Symptom | Try this |
+| --- | --- |
+| `node` is missing or the launcher closes | Run `node --version` in a new terminal. Install Node.js 24 or newer, then reopen the launcher. |
+| The browser can’t connect | Keep the server terminal open and use [127.0.0.1:4317](http://127.0.0.1:4317/). Check its output for startup errors. |
+| The startup card reports a Codex failure | Local checks still work. For model runs, check `codex --version` and `codex login status`, then restart Salience. |
+| The wrong files were scanned | Check the selected project and **Evidence**. **Local inspector** compares files against a baseline. Choose **Integrity check** for file rules. |
+
+See the [full guide](docs/guide.md) for patch recovery, schedules, memory, terminal handoffs, backups, and running the tests.
 
 ## License
 

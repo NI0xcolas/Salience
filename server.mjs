@@ -1,3 +1,4 @@
+import { DatabaseSync } from 'node:sqlite'
 import { createServer } from 'node:http'
 import { randomUUID } from 'node:crypto'
 import { dirname, join, resolve } from 'node:path'
@@ -5,12 +6,16 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { mkdirSync, readFileSync, lstatSync } from 'node:fs'
 import { Ledger, active, keyOf } from './lib/store.mjs'
 import { inspect, projectPath } from './lib/inventory.mjs'
-import { runCodex, briefFor, detectCodex } from './lib/codex.mjs'
+import { runCodex, detectCodex } from './lib/codex.mjs'
+import { createPool } from './lib/pool.mjs'
+import { cleanupStale, validateChecks } from './lib/workspace.mjs'
+import { rules, configure, dispatch } from './lib/automations.mjs'
 import { welcome } from './lib/briefing.mjs'
 import { watches, setWatch, checkWatches } from './lib/watch.mjs'
 
 const root = dirname(fileURLToPath(import.meta.url))
-const staticFiles = new Map(['index.html','Geist-Variable.woff2','app.js','style.css','salience.svg','icons.js','evals.js','focus.js'].map(name=>
+const release=JSON.parse(readFileSync(join(root,'package.json'),'utf8')).version
+const staticFiles = new Map(['index.html','Geist-Variable.woff2','app.js','operations.js','style.css','salience.svg','icons.js','evals.js','focus.js'].map(name=>
   [name==='index.html'?'/':'/'+name,[name,{'html':'text/html','css':'text/css','js':'text/javascript','svg':'image/svg+xml','woff2':'font/woff2'}[name.split('.').pop()]]]))
 const text = (value,max,optional=false) => {
   if (typeof value!=='string' || value.length>max || (!optional && !value.trim())) throw new Error('Check the required text and length.')
@@ -18,9 +23,11 @@ const text = (value,max,optional=false) => {
 }
 
 export async function serve({port=4317,home=root,parent=dirname(home),data=join(home,'.orbit'),
-  runtime=detectCodex(),execute=runCodex}={}) {
+  runtime=detectCodex(),execute=runCodex,capacity=2,checkpointMs}={}) {
   const token=randomUUID()
-  let db, busy=null, closing=false
+  if(!Number.isInteger(capacity)||capacity<1||capacity>4)throw new Error('Choose 1 to 4 workers.')
+  let lock, db, ready=false, closing=false, checking=false
+  const watchAbort=new AbortController()
   const server = createServer(route)
   await new Promise((ok,fail)=>{
     server.once('error',fail)
@@ -33,6 +40,9 @@ export async function serve({port=4317,home=root,parent=dirname(home),data=join(
     if (/onedrive/i.test(data)) throw new Error('Use local storage.')
     mkdirSync(data,{recursive:true})
     if(lstatSync(data).isSymbolicLink()) throw new Error('Storage links are unsupported.')
+    // One scheduler per data directory, including across custom ports.
+    lock=new DatabaseSync(join(data,'service.lock'))
+    try {lock.exec('BEGIN EXCLUSIVE')} catch {throw new Error('Another Salience server owns this workspace.')}
     db=new Ledger(join(data,'orbit.sqlite'))
     if (!db.get('initialized')) {
       let first
@@ -40,49 +50,50 @@ export async function serve({port=4317,home=root,parent=dirname(home),data=join(
       welcome(db,home,runtime,port,first)
     }
     db.recover()
+    await cleanupStale(data)
   } catch(e) {
     server.close()
     db?.close()
+    lock?.close()
     throw e
   }
 
-  function finish(id,result) {
-    if (closing || busy?.id!==id) return
-    db.tx(()=>{
-      db.update(id,result)
-      db.log(id,result.status==='decision'?'Decision requested':result.status==='complete'?'Report ready':
-        result.status==='stopped'?'Run stopped':'Review failed',result.decision?.question || result.summary.slice(0,230))
-    })
-    busy=null
-    setImmediate(pump)
+  function trigger(change){
+    if(!closing && dispatch(db,{change,runtime}))pool.pump()
   }
-  function pump() {
-    if(busy || closing) return
-    const next=db.list().filter(m=>m.status==='queued').at(-1)
-    if (!next) return
-    const id=next.id
-    busy={id}
-    const m=db.tx(()=>{
-      db.log(id,'Run started',next.runner==='scan'?'Local file comparison':'Ephemeral Codex CLI session')
-      return db.update(id,{status:'running'})
-    })
-    try {
-      const cwd=projectPath(db.project(m.project).path,parent)
-      if (m.runner==='scan') {
-        const ref=db.reference(m.project)
-        const result=inspect(cwd,ref)
-        db.tx(()=>db.inventory(id,ref,result))
-        busy=null
-        setImmediate(pump)
-      } else {
-        busy.cancel=execute({runtime, cwd, input:briefFor(m,m.parent?db.find(m.parent):null),
-          onEvent:(title,detail)=>{if(!closing && busy?.id===id) db.tx(()=>db.log(id,title,detail))},
-          onDone:res=>finish(id,res)})
-      }
-    } catch(e) {finish(id,{status:'failed',summary:e.message})}
+  const pool=createPool({db,parent,data,runtime,execute,capacity,checkpointMs,onFinish(m){
+    if(m.runner==='scan' && m.status==='decision' && m.previous)trigger(m)
+    else if(m.automation)trigger()
+  }})
+  async function tick(){
+    if(closing||checking)return
+    checking=true
+    try{
+      trigger()
+      await checkWatches(db,parent,Date.now(),watchAbort.signal,trigger)
+    }catch(error){
+      if(!closing)console.error('Scheduler failed:',error.message)
+    }finally{checking=false}
   }
 
   function change(path,body) {
+    if(path==='/api/workers'){
+      if(![1,2,3,4].includes(body.limit))throw new Error('Choose 1 to 4 workers.')
+      db.tx(()=>db.set('workers',String(body.limit)))
+      pool.pump()
+      return {ok:true}
+    }
+    if(path==='/api/automations')return configure(db,body,runtime)
+    if(path==='/api/memory'){
+      const p=db.project(body.project)
+      if(body.action==='forget'){
+        if(!Number.isSafeInteger(body.id))throw new Error('Select a memory.')
+        db.forget(p.id,body.id)
+        return {ok:true}
+      }
+      if(body.action!=='remember')throw new Error('Unknown memory action.')
+      return db.remember(p.id,text(body.title,120),text(body.body,4000))
+    }
     if(path==='/api/watch') {
       const p=db.project(body.project)
       if(body.enabled===true) projectPath(p.path,parent)
@@ -106,17 +117,29 @@ export async function serve({port=4317,home=root,parent=dirname(home),data=join(
       const p=db.project(body.project)
       projectPath(p.path,parent)
       const runner=body.runner
-      if (!['scan','codex','handoff'].includes(runner)) throw new Error('Unknown runner.')
-      if (runner==='codex' && (!runtime || body.confirm!==true)) throw new Error('Confirm a Codex review before sending.')
+      if (!['scan','check','codex','draft','handoff'].includes(runner)) throw new Error('Unknown runner.')
+      const ai=runner==='codex'||runner==='draft'
+      if (ai && (!runtime || body.confirm!==true)) throw new Error('Confirm Codex usage before sending.')
       const title=text(body.title,120)
-      const brief=text(body.brief || '',16000,runner==='scan')
+      const brief=text(body.brief || '',16000,runner==='scan'||runner==='check')
       const key=text(body.requestId,80)
       if(!/^[a-zA-Z0-9-]{8,80}$/.test(key)) throw new Error('Invalid request identity.')
       const repeat=db.get('job:'+key)
       if(repeat) return {id:Number(repeat)}
-      if(body.parent && db.find(body.parent).project!==p.id) throw new Error('Follow-ups stay in their project.')
-      if(db.list().filter(active).length>=12) throw new Error('Queue full. Finish a run first.')
+      if(body.parent!=null){
+        if(!Number.isSafeInteger(body.parent))throw new Error('Choose an existing mission.')
+        const previous=db.find(body.parent)
+        if(previous.project!==p.id)throw new Error('Follow-ups stay in their project.')
+        if(active(previous)||previous.status==='decision')throw new Error('Resolve the previous mission first.')
+      }
+      if(db.activeCount()>=12 && runner!=='handoff')throw new Error('Queue full. Finish a run first.')
       const input={title,brief,runner,parent:body.parent || null}
+      if(ai||runner==='check')input.checks=validateChecks(body.checks)
+      if(ai)input.memory=body.memory===true
+      if(body.restore){
+        if(runner!=='draft'||!input.parent||!db.find(input.parent).hasPatch)throw new Error('No prior draft to restore.')
+        input.restore=true
+      }
       if(runner==='handoff') {
         input.summary=brief
         input.brief=''
@@ -136,17 +159,14 @@ export async function serve({port=4317,home=root,parent=dirname(home),data=join(
         db.set('job:'+key,''+id)
         return id
       })
-      if (runner!=='handoff') setImmediate(pump)
+      if (runner!=='handoff') setImmediate(pool.pump)
       return {id}
     }
     const match=path.match(/^\/api\/missions\/(\d+)\/(decision|note|read|archive|stop|eval)$/)
     if(!match) throw new Error('Unknown action.')
     const id=Number(match[1])
     const m=db.find(id)
-    if (match[2]==='stop' && busy?.id===id && busy.cancel) {
-      busy.cancel()
-      return {id}
-    }
+    if(match[2]==='stop' && pool.cancel(id))return {id}
     return db.tx(()=>{
       switch(match[2]) {
         case 'eval': db.review(id,body.verdict,text(body.reason,2000),body.version);break
@@ -173,6 +193,7 @@ export async function serve({port=4317,home=root,parent=dirname(home),data=join(
     res.setHeader('Referrer-Policy','no-referrer')
     const json=(status,obj)=>{ res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(obj)) }
     try {
+      if(!ready||closing)return json(503,{error:'Salience is starting or stopping.'})
       const host=req.headers.host
       if (host!=='127.0.0.1:'+port && host!=='localhost:'+port) return json(403,{error:'Local access only.'})
       if ((req.headers.origin && req.headers.origin!=='http://'+host) ||
@@ -186,17 +207,28 @@ export async function serve({port=4317,home=root,parent=dirname(home),data=join(
           res.writeHead(200,{'Content-Type':mime==='font/woff2'?mime:mime+'; charset=utf-8'})
           return res.end(content)
         }
+        if (path==='/api/memory') {
+          const p=db.project(Number(url.searchParams.get('project')))
+          return json(200,db.recall(p.id,text(url.searchParams.get('q')||'',500,true),40))
+        }
         if (path==='/api/state') {
           if (url.searchParams.get('since')===String(db.revision) && req.headers['x-orbit-token']===token) return json(200,{same:true})
-          return json(200,{app:'Salience',token,revision:db.revision,version:runtime?.version || null,login:runtime?.login||'Unconfirmed',
+          return json(200,{app:'Salience',release,token,workers:pool.limit(),automations:rules(db),revision:db.revision,version:runtime?.version || null,login:runtime?.login||'Unconfirmed',
             runner:db.get('runner') || (runtime?'codex':'scan'),projects:watches(db),missions:db.list(),events:db.activity()})
         }
-        const match=path.match(/^\/api\/missions\/(\d+)(\/export)?$/)
+        const match=path.match(/^\/api\/missions\/(\d+)(\/export|\/patch)?$/)
         if (match) {
           const id=Number(match[1])
           const m=db.find(id)
+          if(match[2]==='/patch'){
+            if(!m.hasPatch)throw new Error('No verified patch is available.')
+            const patch=db.patch(id)
+            if(!patch)throw new Error('Patch unavailable.')
+            res.writeHead(200,{'Content-Type':'text/plain; charset=utf-8','Content-Disposition':'attachment; filename="'+keyOf(id)+'.patch"'})
+            return res.end(patch)
+          }
           const info={...m,evaluation:db.evaluation(m),events:db.activity(id)}
-          if (match[2]) {
+          if (match[2]==='/export') {
             res.setHeader('Content-Disposition','attachment; filename="'+keyOf(id)+'.json"')
             if (m.hasSnapshot) info.files=db.snapshot(id)
             if (m.previous) info.baseline=db.snapshot(m.previous)
@@ -210,7 +242,7 @@ export async function serve({port=4317,home=root,parent=dirname(home),data=join(
         req.setEncoding('utf8')
         for await (const chunk of req) {payload+=chunk; if(payload.length>64000) return json(413,{error:'Message too large.'})}
         if(path==='/api/shutdown') {
-          if (db.list().some(active)) throw new Error('Stop the active or queued missions first.')
+          if (db.activeCount()) throw new Error('Stop the active or queued missions first.')
           json(200,{ok:true})
           return stop()
         }
@@ -221,15 +253,18 @@ export async function serve({port=4317,home=root,parent=dirname(home),data=join(
       return json(400,{error:e.code?'Local request failed. Check permissions and retry.':e.message})
     }
   }
-  const watchTimer=setInterval(()=>{if(!busy && !closing) checkWatches(db,parent)},60000)
-  function stop(){
+  ready=true
+  const watchTimer=setInterval(tick,60000)
+  setImmediate(tick)
+  async function stop(){
     if (closing) return
     closing=true
     clearInterval(watchTimer)
-    busy?.cancel?.('Salience shut down.')
+    watchAbort.abort()
+    const drained=pool.close()
     server.close()
     server.closeIdleConnections()
-    db.close()
+    try {await drained} finally {db.close();lock.close()}
   }
   return {origin,stop}
 }

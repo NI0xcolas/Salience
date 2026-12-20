@@ -1,3 +1,4 @@
+import {operations} from './operations.js'
 import {icon} from './icons.js'
 import {drawFocus} from './focus.js'
 import {evalList,evalCard,reviewFields} from './evals.js'
@@ -5,31 +6,35 @@ const $=id=>document.getElementById(id)
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
 const key=id=>'SAL-'+String(id).padStart(3,'0')
 const running=m=>['running','queued'].includes(m.status)
-const names={system:'System',scan:'Local inspector',codex:'Codex CLI',research:'Research brief',handoff:'Handoff'}
-const icons={system:'chip',scan:'scan',codex:'terminal',research:'book',handoff:'chat'}
+const names={check:'Integrity check',draft:'Codex draft',system:'System',scan:'Local inspector',codex:'Codex CLI',research:'Research brief',handoff:'Handoff'}
+const icons={scan:'scan',codex:'terminal'}
 const labels={decision:'Needs you',complete:'Completed',failed:'Failed',running:'Running',queued:'Queued',interrupted:'Interrupted',stopped:'Stopped'}
 const statusIcon=s=>({running:'run',queued:'pending',interrupted:'failed'}[s]||s)
 const navs={inbox:['Inbox','inbox'],missions:['All missions','layers'],evals:['Evals','shield'],activity:['Activity','pulse'],archive:['Archive','archive']}
 const root=document.documentElement
 try {if(localStorage.getItem('salience-theme')==='dark')root.dataset.theme='dark'} catch {}
 const selected=new Map(), drafts=new Map()
-let state={projects:[],missions:[],events:[]}, mode='inbox', project=0, filter='all', active=0, tab='overview',
+let state={workers:2,automations:[],projects:[],missions:[],events:[]}, mode='inbox', project=0, filter='all', active=0, tab='overview',
     detail=null, list=[], query='', searching=false, online=true, stopped=false, busy=false, loading=0, toastTimer, detailRequest=0
 const proj=id=>state.projects.find(p=>p.id===id) || {}
-const time=(date,short=false)=>new Date(date).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',hour12:!short})
+const clockFormat=new Intl.DateTimeFormat('en-US',{hour:'numeric',minute:'2-digit'})
+const dateFormat=new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',year:'numeric'})
+const time=date=>clockFormat.format(date)
 const day=stamp=>{
   const d=new Date(stamp),dt=new Date()
   if (d.toDateString()===dt.toDateString()) return 'Today'
   dt.setDate(dt.getDate()-1)
   if (d.toDateString()===dt.toDateString()) return 'Yesterday'
-  return d.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'})
+  return dateFormat.format(d)
 }
 const stamp=t=>day(t)+' · '+time(t)
 const ico=(act,label,glyph,opts='')=>`<button type="button" class="ico" title="${esc(label)}" aria-label="${esc(label)}" data-do="${act}" ${opts}>${icon(glyph,17)}</button>`
 const status=(s,small=false)=>`<span class="state ${s}" aria-label="${labels[s]}" title="${labels[s]}">${icon(statusIcon(s),small?16:15)}${small?'':labels[s]}</span>`
 const brand=`<img src="/salience.svg" alt="">`
-const projectMark=()=>icon('folder',16)
+const projectMark=icon('folder',16)
 const modal=$('modal')
+const ops=operations({state:()=>state,project:()=>project||detail?.project||1,dialog,api,sync,esc,stamp,key,modal,
+ open:id=>navigate('missions',0,id)})
 const firstTab=()=>mode==='activity'?'history':mode==='evals'?'eval':'overview'
 const link=id=>mode==='evals'?'#evals'+(id?'-'+id:''):id?'#mission-'+id:location.pathname
 
@@ -70,12 +75,14 @@ function drawRail(){
   <button class="new primary" data-do="new" aria-keyshortcuts="N">${icon('plus',18)}New mission<kbd aria-hidden="true">N</kbd></button>
   <nav aria-label="Missions">
     ${Object.entries(navs).map(([id,[name,glyph]])=>`<button data-do="nav" data-id="${id}" class="${mode===id?'selected':''}" aria-pressed="${mode===id}">${icon(glyph)}${name}${id==='inbox' && need?`<span class="count">${need}</span>`:''}</button>`).join('')}
+    <button data-do="memory">${icon('book')}Memory</button>
+    <button data-do="automations">${icon('bolt')}Automations</button>
   </nav>
   <div class="divider"></div>
   <div class="rail-title">Projects ${ico('connect','Connect a project','plus')}</div>
-  <nav class="projects" aria-label="Projects">${state.projects.map(p=>`<button data-do="project" data-id="${p.id}" class="${p.id===project?'selected':''}" title="${esc(p.path)}">${projectMark(p)}<span>${esc(p.name)}</span></button>`).join('')}</nav>
+  <nav class="projects" aria-label="Projects">${state.projects.map(p=>`<button data-do="project" data-id="${p.id}" class="${p.id===project?'selected':''}" title="${esc(p.path)}">${projectMark}<span>${esc(p.name)}</span></button>`).join('')}</nav>
   <div class="rail-bottom"><div class="prefs"><button data-do="settings" class="settings">${icon('gear',17)}Settings</button>${ico('theme',dark?'Use light theme':'Use dark theme',dark?'sun':'moon')}</div>
-  <div class="identity"><span class="avatar">${icon('server',18)}</span><span><b>Local workspace</b><small><i class="light ${online?'':'away'}"></i>${online?'Connected':'Offline'}</small></span></div></div>`
+  <div class="identity"><span class="avatar">${icon('server',18)}</span><span><b>Local workspace</b><small><i class="light ${online?'':'away'}"></i>${online?state.missions.filter(m=>m.status==='running').length+' / '+state.workers+' workers busy':'Offline'}</small></span></div></div>`
 }
 function title(){return project?proj(project).name:navs[mode][0]}
 function drawListHead(){
@@ -86,28 +93,37 @@ function drawListHead(){
  $('list-head').innerHTML=nav+(searching?`<input id="query" autocomplete="off" aria-label="Search" placeholder="Search titles and summaries" value="${esc(query)}">`:'')+
  (['activity','archive'].includes(mode)?'':`<div class="filters ${mode==='evals'?'eval-filters':''}">${tabs.map(([id,label])=>`<button class="${filter===id?'chosen':''}" aria-pressed="${filter===id}" data-do="filter" data-id="${id}">${label}</button>`).join('')}</div>`)
 }
-function drawList(){
+const pageSize=80
+let pageIndex=0
+function drawList(reveal=false){
  const term=query.toLowerCase().trim()
  const matches=m=>[key(m.id),key(m.id).replace('SAL-','ORB-'),m.title,m.preview,proj(m.project).name,names[m.runner],m.evaluation.scope].join(' ').toLowerCase().includes(term)
  const visible=state.missions.filter(m=>(!project||m.project===project) && (mode==='archive'?m.archived:mode==='missions'||mode==='activity'||mode==='evals'||!m.archived))
- list=visible.filter(m=>(filter==='all'||(mode==='evals'?m.evaluation.verdict===filter:filter==='running'?running(m):m.status===filter)) && matches(m))
+ list=visible.filter(m=>(filter==='all'||(mode==='evals'?m.evaluation.verdict===filter:filter==='running'?running(m):m.status===filter)) && (!term||matches(m)))
  if(mode==='inbox') list.sort((a,b)=>Number(b.status==='decision')-Number(a.status==='decision'))
+ if(mode==='evals')list.sort((a,b)=>b.created-a.created||b.id-a.id)
+ if(reveal)pageIndex=Math.max(0,Math.floor(list.findIndex(m=>m.id===active)/pageSize))
+ const start=pageIndex*pageSize,shown=list.slice(start,start+pageSize)
  let html=''
  if(mode==='evals'){
-   list.sort((a,b)=>b.created-a.created||b.id-a.id)
-   html=evalList(list,active,{esc,proj,stamp,time,day})
+   html=evalList(shown,active,{esc,proj,stamp,time,day})
  } else if(mode==='activity'){
-   const events=state.events.filter(e=>visible.some(m=>m.id===e.mission && (matches(m)||[e.title,e.detail].join(' ').toLowerCase().includes(term))))
-   list=Array.from(new Set(events.map(e=>e.mission))).map(id=>state.missions.find(m=>m.id===id))
+   const byId=new Map(visible.map(m=>[m.id,m]))
+   const events=state.events.filter(e=>byId.has(e.mission)&&(matches(byId.get(e.mission))||[e.title,e.detail].join(' ').toLowerCase().includes(term)))
+   list=Array.from(new Set(events.map(e=>e.mission))).map(id=>byId.get(id))
    html=events.map(e=>`<button data-do="open" data-id="${e.mission}" class="event-row ${active===e.mission?'on':''}">
-    <span class="event-dot"></span><div><b>${esc(e.title)}</b><small>${key(e.mission)} · ${stamp(e.stamp)}</small><span>${esc(state.missions.find(m=>m.id===e.mission).title)}</span></div></button>`).join('')
+    <span class="event-dot"></span><div><b>${esc(e.title)}</b><small>${key(e.mission)} · ${stamp(e.stamp)}</small><span>${esc(byId.get(e.mission).title)}</span></div></button>`).join('')
  } else {
    const row=m=>`<button class="mission ${active===m.id?'on':''}" data-do="open" data-id="${m.id}" aria-pressed="${active===m.id}">
      <div class="row-title">${status(m.status,true)}<strong>${esc(m.title)}</strong>${!m.read&&active!==m.id?'<span class="unread"></span>':''}</div>
      <span class="preview">${esc(m.preview)}</span>
      <div class="rowhead"><span>${esc(proj(m.project).name)}</span><i></i><span>${names[m.runner]}</span><time title="${stamp(m.updated)}">${day(m.updated)==='Today'?time(m.updated):day(m.updated)}</time></div></button>`
-   html=list.map(row).join('')
+   html=shown.map(row).join('')
  }
+ if(mode!=='activity' && list.length>pageSize)html+=`<div class="paging">
+   ${ico('page-up','Previous page','back',pageIndex?'':'disabled')}
+   <span>${start+1}–${start+shown.length} of ${list.length}</span>
+   ${ico('page-down','Next page','arrow',start+pageSize<list.length?'':'disabled')}</div>`
  $('list').innerHTML=html||`<div class="empty">${icon(term?'search':'inbox',27)}<b>${term?'No matches':mode==='evals'?'No matching evals':filter==='running'?'No active missions':filter==='decision'?'All caught up':mode==='archive'?'Archive is empty':'No missions yet'}</b>
  <button class="textbtn" data-do="${term?'search':filter!=='all'?'reset':'new'}">${term?'Clear search':filter!=='all'?'Show all':'New mission'}</button></div>`
 }
@@ -115,7 +131,7 @@ function drawToolbar(){
  const m=detail
  const pos=list.findIndex(row=>row.id===active)
  $('tools').innerHTML=`<button class="ico mobile-back" data-do="back" aria-label="Back to list">${icon('back')}</button>`+
- (m?`<span class="crumb">${projectMark(proj(m.project))}<span>${esc(proj(m.project).name)}</span><em>/</em><span class="mono">${key(m.id)}</span></span>
+ (m?`<span class="crumb">${projectMark}<span>${esc(proj(m.project).name)}</span><em>/</em><span class="mono">${key(m.id)}</span></span>
  <div class="tools-actions">
  ${ico('copy','Copy mission link','link')}
  <a href="/api/missions/${m.id}/export" download class="ico" title="Export evidence" aria-label="Export evidence">${icon('download',17)}</a>
@@ -151,17 +167,17 @@ function overview(m){
    out+='<div class="after">'
    if (m.runner==='scan')out+='<button class="secondary" data-do="rescan">'+icon('restore',15)+'Scan again</button>'
    if (m.runner==='research' || m.runner==='system')out+='<button class="secondary" data-do="tab" data-id="evidence">'+icon('book',15)+'View evidence</button>'
-   if(state.version)out+=`<button class="secondary" data-do="follow">${icon('chat',15)}${['failed','interrupted','stopped'].includes(m.status)?'Retry review':'Ask a follow-up'}</button>`
+   if(state.version||m.runner==='check')out+=`<button class="secondary" data-do="follow">${icon('restore',15)}${m.runner==='check'?'Run checks again':['failed','interrupted','stopped'].includes(m.status)?(m.checkpoint||m.hasPatch?'Continue from checkpoint':'Retry mission'):m.runner==='draft'?'Continue draft':'Ask a follow-up'}</button>`
    out+='</div>'
  }
- if(m.parent)out+=`<button class="textbtn" data-do="open" data-id="${m.parent}">Open parent · ${key(m.parent)}</button>`
+ out+=ops.progress(m)
  const notes=m.events.filter(e=>e.title==='Operator note')
  if(notes.length)out+=`<section class="log"><h3>Notes</h3>${points(notes)}</section>`
  return out
 }
 function content(m){
  if(tab==='overview')return overview(m)
- if(tab==='history')return points(m.events)
+ if(tab==='history')return ops.progress(m)+points(m.events)
  if(tab==='eval')return evalCard(m,state.missions,{esc,key,stamp})
  return m.evidence.map(e=>`<section class="fact"><h3>${e.url?`<a href="${esc(e.url)}" rel="noreferrer" target="_blank">${esc(e.label)} ${icon('external',14)}</a>`:esc(e.label)}</h3><p>${esc(e.text)}</p></section>`).join('')||
  '<p>There is no attached evidence for this mission.</p>'
@@ -201,7 +217,7 @@ async function openDetail(id,focus=true,read=true){
  if(location.hash!==link(id))history.replaceState(null,'',link(id))
  if(focus && id) document.body.classList.add('reading')
  if(!id)document.body.classList.remove('reading')
- drawList()
+ drawList(true)
  const m=id?display(await api('missions/'+id)):null
  if (n!==detailRequest) return
  detail=m
@@ -214,6 +230,7 @@ async function openDetail(id,focus=true,read=true){
  }
 }
 async function navigate(next='inbox',p=0,id){
+ pageIndex=0
  mode=next;project=p;filter='all';query='';searching=false
  document.body.classList.remove('show-rail','reading')
  drawRail(); drawListHead(); drawList()
@@ -247,46 +264,60 @@ async function sync(force=false){
 }
 function dialog(title,body,form=''){
  modal.innerHTML=`<form id="${form ||'panel'}"><div class="dialog-header"><h2>${esc(title)}</h2>${ico('dismiss','Close','close')}</div>${body}<p id="form-error" role="alert"></p></form>`
+ modal.scrollTop=0
  if(!modal.open)modal.showModal()
 }
 function newMission(runner=state.runner,follow=false){
  const old=follow?detail:null, p=old?.project||project||1
- const retry=old && ['failed','interrupted','stopped'].includes(old.status)
- const heading=retry?'Retry review':old?'Follow-up to '+key(old.id):'New mission'
- const job=old? (retry?old.title:'Follow-up · '+old.title).slice(0,120):''
+ const resume=old&&(['failed','interrupted','stopped'].includes(old.status)||runner==='check')
+ const heading=old?(resume?'Continue ':'Follow-up to ')+key(old.id):'New mission'
+ const job=old?(resume?old.title:'Follow-up · '+old.title).slice(0,120):''
+ const choices={check:'Integrity check · local',scan:'Source comparison · local',codex:'Codex review · read-only',draft:'Codex draft · isolated edits'}
  dialog(heading,`
-  <label>Project<select name="project" ${old?'disabled':''}>${state.projects.map(pr=>`<option value="${pr.id}" ${p===pr.id?'selected':''}>${esc(pr.name)}</option>`).join('')}</select></label>
-  <label>Runner<select name="runner" ${old?'disabled':''}><option value="codex" ${runner==='codex'?'selected':''} ${state.version?'':'disabled'}>Codex CLI · read-only</option><option value="scan" ${runner==='scan'?'selected':''}>Local inspector · source comparison</option></select></label>
-  <label>Mission title<input name="title" maxlength="120" value="${esc(job)}" placeholder="Name this assignment" autocomplete="off"></label>
+  <div class="pair">${ops.projects(p,Boolean(old))}
+   <label>Runner<select name="runner" ${old?'disabled':''}>${Object.entries(choices).map(([v,label])=>
+    `<option value="${v}" ${runner===v?'selected':''} ${['draft','codex'].includes(v)&&!state.version?'disabled':''}>${label}</option>`).join('')}</select></label></div>
+  <label>Mission title<input name="title" maxlength="120" value="${esc(job)}" autocomplete="off"></label>
   <div id="codex-fields">
-    <label>Assignment<textarea name="brief" rows="5" placeholder="What should Codex investigate? What would count as evidence?" maxlength="16000">${esc(retry?old.brief:'')}</textarea></label>
-    <p class="hint">${old?'A new session receives the prior brief, result and decision. ':''}Codex may send project content to the model using your CLI login. The review requests read-only access and stops after 20 minutes.</p>
-    <label class="confirm"><input type="checkbox" name="confirm">Use my Codex allowance for this review</label>
+    <label>Assignment<textarea name="brief" rows="4" placeholder="What should Codex do? What would count as evidence?" maxlength="16000">${esc(resume?old.brief:'')}</textarea></label>
+    <p class="hint">${old?'A fresh session receives the prior assignment, checkpoint, result and decision. ':''}<span id="access"></span> Project content may go to the model. Runs stop after 20 minutes.</p>
+    ${old?.hasPatch&&runner==='draft'?'<label class="confirm"><input type="checkbox" name="restore">Restore the saved patch if the source still matches</label>':''}
+    <label class="confirm"><input type="checkbox" name="memory">Include up to five matching facts and reports</label>
+    <label class="confirm"><input type="checkbox" name="confirm">Use my Codex allowance for this run</label>
   </div>
-  <p id="local-fields" class="hint">Compare eligible source and documentation files with the last approved baseline. This runs locally without a model call.</p>
+  <p id="local-fields" class="hint"></p>
+  ${ops.criteria(old?.checks)}
   <div class="form-actions"><button type="button" data-do="dismiss" class="secondary">Cancel</button><button class="primary" id="launch">Start mission</button></div>`,'compose')
- const form=$('compose')
+ const form=$('compose'),fields=form.elements
  form.dataset.parent=old?.id||''
  form.dataset.key=crypto.randomUUID()
  const change=()=>{
-   const ai=form.elements.runner.value==='codex'
+   const mode=fields.runner.value,ai=mode==='codex'||mode==='draft'
    $('local-fields').hidden=ai
+   $('local-fields').textContent=mode==='scan'?'Compare eligible source files with the last accepted baseline. No model call.':
+    'Parse JavaScript and JSON and verify files in a separate source copy. No project code runs and no model is called.'
+   $('access').textContent=mode==='draft'?'Edits stay in a separate copy. Review the patch before applying it.':'Codex inspects a read-only copy.'
    $('codex-fields').hidden=!ai
-   form.elements.brief.required=ai
-   form.elements.confirm.required=ai
-   form.elements.title.placeholder=ai?'Name this review (optional)':'Compare project files (optional)'
-   $('launch').textContent=ai?'Run with Codex':'Run local scan'
+   form.querySelector('.criteria').hidden=mode==='scan'
+   fields.brief.required=ai
+   fields.confirm.required=ai
+   fields.confirm.checked=false
+   fields.title.placeholder=ai?'Defaults to the assignment':'Optional'
+   $('launch').textContent={codex:'Run review',draft:'Start draft',check:'Run checks',scan:'Run local scan'}[mode]
  }
- form.elements.runner.onchange=change;change()
- ;(old?form.elements.brief:form.elements.title).focus()
+ fields.runner.onchange=change
+ change()
+ ;(old&&fields.brief.required?fields.brief:fields.title).focus()
 }
 function settings(){
  dialog('Workspace settings',`
    <div class="setting"><b>Default runner</b><div class="segmented">
    ${['codex','scan'].map(value=>`<button type="button" data-do="default" data-id="${value}" class="${state.runner===value?'on':''}" ${value==='codex'&&!state.version?'disabled':''}>${names[value]}</button>`).join('')}</div></div>
+   <div class="setting"><b>Parallel workers</b><div class="segmented">${[1,2,3,4].map(n=>`<button type="button" data-do="workers" data-id="${n}" class="${state.workers===n?'on':''}" aria-pressed="${state.workers===n}">${n}</button>`).join('')}</div></div>
+   <p class="hint">${state.missions.filter(m=>m.status==='running').length} running · ${state.missions.filter(m=>m.status==='queued').length} queued. Lowering the limit lets active work finish.</p>
    <div class="setting"><b>Codex CLI</b><span>${state.version?'v'+esc(state.version)+' detected':'Unavailable'}</span></div>
    <p class="hint">Sign-in at startup · ${esc(state.login)}. Reviews use your existing CLI login. Local scans run on this computer.</p>
-   <div class="watch"><b>Source watch</b><p class="hint">Compare files every 15 minutes while Salience runs. Changes appear as a decision. No model calls.</p>
+   <div class="watch"><b>Source watch</b><p class="hint">Compare files every 15 minutes while Salience runs. Changes appear as a decision and can trigger your enabled automations.</p>
    ${state.projects.map(p=>`<div class="setting"><div><b>${esc(p.name)}</b><small>${!p.baseline?'Accept a source baseline first':p.watch?(p.lastCheck?'Last checked '+stamp(p.lastCheck):'Waiting for first check'):'Off'}</small></div>
    <button type="button" class="secondary" data-id="${p.id}" data-do="watch" ${!p.baseline?'disabled':''}>${p.watch?'Pause':'Enable'}</button></div>`).join('')}</div>
    <div class="setting"><b>Storage</b><span>SQLite · Local only</span></div>
@@ -315,14 +346,21 @@ async function act(action,id){
  case 'back':document.body.classList.remove('reading');return
  case 'nav':return navigate(id)
  case 'project':return navigate('project',Number(id))
+ case 'page-up':
+ case 'page-down':{
+   const step=action==='page-up'?-1:1
+   const item=list[(pageIndex+step)*pageSize]
+   if(item){$('list').scrollTop=0;tab=firstTab();return openDetail(item.id,false,false)}
+   return
+ }
  case 'filter':
  case 'reset':
-   filter=id||'all';drawListHead();drawList()
+   pageIndex=0;filter=id||'all';drawListHead();drawList()
    tab=firstTab();return openDetail(list[0]?.id||0,false,false)
  case 'search':
-   searching=!searching;query='';drawListHead();drawList()
+   pageIndex=0;searching=!searching;query='';drawListHead();drawList()
    if(searching)$('query').focus()
-   else if(!active)return openDetail(list[0]?.id||0,false,false)
+   else return openDetail(list.some(m=>m.id===active)?active:list[0]?.id||0,false,false)
    return
  case 'compare':
    if(mode==='evals' && list.some(m=>m.id===Number(id))){tab='eval';return openDetail(Number(id))}
@@ -335,7 +373,8 @@ async function act(action,id){
    return
  }
  case 'new':document.body.classList.remove('show-rail');return newMission()
- case 'follow':return newMission('codex',true)
+ case 'follow':return newMission(['check','draft'].includes(detail.runner)?detail.runner:'codex',true)
+ case 'workers':await api('workers',{limit:Number(id)});await sync(true);settings();return
  case 'rescan':
    newMission('scan')
    $('compose').elements.project.value=String(detail.project);return
@@ -383,8 +422,9 @@ async function act(action,id){
    await api(target+'decision',{choice})
    selected.delete(active)
    await sync(true)
-   toast('Decision saved')
+   toast('Decision saved');return
  }
+ default:return ops.act(action,id)
  }
 }
 function failure(e){
@@ -402,9 +442,10 @@ document.addEventListener('input',e=>{
  if(e.target.name==='answer')selected.set(active,Number(e.target.value))
  if(e.target.id==='note')drafts.set(active,e.target.value)
  if(e.target.id==='query'){
+    pageIndex=0
     query=e.target.value
     drawList()
-    if(!list.some(m=>m.id===active))openDetail(list[0]?.id||0,false,false).catch(failure)
+    if(!list.slice(0,pageSize).some(m=>m.id===active))openDetail(list[0]?.id||0,false,false).catch(failure)
  }
 })
 document.addEventListener('submit',async e=>{
@@ -416,9 +457,11 @@ document.addEventListener('submit',async e=>{
   if(f.id==='compose'){
    const project=Number(field.project.value)
    const runner=field.runner.value
-   const brief=runner==='codex'?field.brief.value.trim():'Compare the eligible source files with the project baseline.'
-   const title=field.title.value.trim()||(runner==='codex'?brief.slice(0,92):'Compare '+proj(project).name+' source files')
+   const ai=runner==='codex'||runner==='draft'
+   const brief=ai?field.brief.value.trim():runner==='check'?'Check source integrity.':'Compare the eligible source files with the project baseline.'
+   const title=field.title.value.trim()||(ai?brief.slice(0,92):(runner==='check'?'Check ':'Compare ')+proj(project).name+' source files')
    const {id}=await api('missions',{project,runner,title,brief,confirm:field.confirm.checked,
+     memory:ai&&field.memory.checked,restore:field.restore?.checked,checks:runner==='scan'?[]:ops.parseChecks(field.criteria),
      requestId:f.dataset.key,parent:Number(f.dataset.parent)||null})
    modal.close()
    await sync(true)
@@ -440,7 +483,7 @@ document.addEventListener('submit',async e=>{
     drafts.delete(id);field.note.value='';tab='overview'
     await sync(true)
     $('detail').scrollTop=$('detail').scrollHeight;toast('Note saved')
-  }
+  } else await ops.submit(f)
  } catch(err){failure(err)}finally{busy=false}
 })
 document.addEventListener('keydown',e=>{

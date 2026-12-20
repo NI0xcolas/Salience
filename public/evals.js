@@ -50,7 +50,7 @@ export function reviewFields(m,esc){
   return `<p class="hint">${esc(m.title)}</p>
     <label>Verdict<select name="verdict" required>
       <option value="">Choose a verdict</option>
-      <option value="pass" ${m.evaluation.canPass?'':'disabled'} ${m.review?.verdict==='pass'?'selected':''}>Passed${m.evaluation.canPass?'':' · evidence required'}</option>
+      <option value="pass" ${m.evaluation.canPass?'':'disabled'} ${m.review?.verdict==='pass'?'selected':''}>Passed${m.evaluation.canPass?'':' · resolve missing evidence or failed checks'}</option>
       <option value="fail" ${m.review?.verdict==='fail'?'selected':''}>Failed</option>
     </select></label>
     <label>Reason<textarea name="reason" required maxlength="2000" rows="4" placeholder="Which evidence supports your verdict? What is still missing?">${esc(m.review?.reason)}</textarea></label>

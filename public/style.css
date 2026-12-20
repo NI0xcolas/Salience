@@ -177,6 +177,8 @@ nav .selected .icon{color:#ff7046}
 .after,.token-count,.answer-log,.log{margin-top:24px;flex-wrap:wrap}
 .working,.answer-log{padding:15px 18px;background:var(--subtle);border-radius:9px}
 .working button{margin-left:auto}
+.working{flex-wrap:wrap}
+.after+.working,.working+.working,.row-actions+.timeline{margin-top:16px}
 .answer-log .icon{color:var(--positive)}
 .answer-log small{display:block;margin-top:3px}
 .answer-log div{flex:1;min-width:0}
@@ -348,3 +350,33 @@ dialog input,dialog textarea,dialog select{font-size:14px;color:var(--ink);font-
  #notes{padding:6px var(--inset) 15px}
 }
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* Mission controls and project tools */
+.pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:12px}
+.search-row{grid-template-columns:minmax(0,1fr) auto;gap:8px}
+.confirm input[type=checkbox]{flex-shrink:0}
+.criteria,.entries article,.checkpoint{border:1px solid var(--line);border-radius:9px;padding:13px 15px}
+.criteria,.entries,.checkpoint,.row-actions{font-size:13px;line-height:1.55;overflow-wrap:anywhere}
+details summary{cursor:pointer;color:var(--soft);font-weight:540}
+.criteria span,.entries details,.checkpoint small{color:var(--dim);font-size:12px;font-weight:430}
+.criteria span{float:right}
+.criteria textarea,.criteria p,.entries p,.entries details,.checkpoint p{margin-top:7px}
+.criteria textarea,.diff{font:12px/1.6 var(--mono);background:var(--main);padding:10px}
+.entries{display:grid;gap:10px;min-width:0}
+.entries article,.checkpoint{background:var(--main);min-width:0}
+.entries .setting{align-items:baseline;gap:6px}
+.entries article p,.checkpoint p{color:var(--soft);white-space:pre-wrap}
+.entries .textbtn,.row-actions button{font-size:12px;padding:2px 0}
+.entries details[open] summary{color:var(--accent)}
+.row-actions:not(:empty){display:flex;flex-wrap:wrap;gap:8px 18px;margin-top:12px}
+.checkpoint{margin-block:14px}
+.checkpoint small{display:block}
+dialog:has(.diff){width:min(860px,93vw)}
+.diff{overflow:auto;max-height:58dvh;border-radius:6px}
+dialog a.primary{display:inline-flex;gap:8px;align-items:center;text-decoration:none}
+@media(max-width:520px){
+ .pair:not(.search-row){grid-template-columns:minmax(0,1fr)}
+ .pair label{min-width:0}
+}
+
+.paging{display:flex;align-items:center;justify-content:space-between;padding:14px 22px;color:var(--dim);font-size:13px;font-variant-numeric:tabular-nums}

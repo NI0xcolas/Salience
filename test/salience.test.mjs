@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
-import { join, isAbsolute } from 'node:path'
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { EventEmitter } from 'node:events'
 import { randomUUID } from 'node:crypto'
@@ -13,38 +13,8 @@ import { modelResult, runCodex, briefFor } from '../lib/codex.mjs'
 import { projectPath, inspect } from '../lib/inventory.mjs'
 import { setWatch, checkWatches, interval } from '../lib/watch.mjs'
 
-function fixture() {
-  const base = process.env.SALIENCE_TEST_SCRATCH || process.env.ORBIT_TEST_SCRATCH
-  if (!base || !isAbsolute(base) || /onedrive/i.test(base)) throw Error('Set SALIENCE_TEST_SCRATCH to a local temporary folder.')
-  const parent=mkdtempSync(join(base,'salience-test-'))
-  const home=join(parent,'Fixture')
-  mkdirSync(home)
-  writeFileSync(join(home,'first.js'),'v1')
-  mkdirSync(join(home,'data'))
-  writeFileSync(join(home,'data','heavy.json'),'excluded')
-  writeFileSync(join(home,'secrets.json'),'excluded')
-  return {parent,home,data:join(parent,'state'),port:0}
-}
-async function client(app){
-  const get=async key=>(await fetch(app.origin+'/api/'+key)).json()
-  const state=await get('state')
-  const send=async(key,body,expected=200)=>{
-    const r=await fetch(app.origin+'/api/'+key,{method:'POST',headers:{
-      'X-Orbit-Token':state.token,'Content-Type':'application/json'},body:JSON.stringify(body)})
-    const item=await r.json()
-    assert.equal(r.status,expected,item.error)
-    return item
-  }
-  const wait=async(id,status)=>{
-    for(let i=0;i<50;i++){
-      const item=await get('missions/'+id)
-      if(item.status===status)return item
-      await new Promise(r=>setTimeout(r,15))
-    }
-    throw Error('Expected '+id+' to become '+status)
-  }
-  return {get,send,wait,state}
-}
+import { fixture, client, until } from './helpers.mjs'
+
 test('only direct project roots and eligible paths',()=>{
   const {home,parent}=fixture()
   assert.equal(projectPath(home,parent),home)
@@ -85,13 +55,13 @@ test('baseline, real modified file, duplicate request, stale approval and restar
   await send('missions/'+b+'/decision',{choice:0},400)
   await send('missions/'+b+'/decision',{choice:1})
   assert.notEqual((await get('missions/'+a+'/export')).files['first.js'],(await get('missions/3/export')).files['first.js'])
-  app.stop()
+  await app.stop()
   app=await serve({...f,runtime:null})
   const again=await client(app)
   assert.equal(again.state.projects[0].baseline,a)
   assert.equal(again.state.missions.length,7)
 })
-test('watch remains quiet on clean source and declined unchanged findings',()=>{
+test('watch remains quiet on clean source and declined unchanged findings',async ()=>{
   const {parent,home}=fixture()
   const db=new Ledger(':memory:')
   const p=db.addProject(home)
@@ -99,23 +69,23 @@ test('watch remains quiet on clean source and declined unchanged findings',()=>{
   db.inventory(id,null,inspect(home,null))
   db.decide(id,0,'')
   const start=Date.now()
-  checkWatches(db,parent,start)
+  await checkWatches(db,parent,start)
   assert.equal(db.get('last:'+p),undefined)
   setWatch(db,p,true)
-  checkWatches(db,parent,start)
+  await checkWatches(db,parent,start)
   assert.equal(db.list().length,1)
   writeFileSync(join(home,'next.js'),'v1')
-  checkWatches(db,parent,start+100)
+  await checkWatches(db,parent,start+100)
   assert.equal(db.list().length,1)
-  checkWatches(db,parent,start+interval)
+  await checkWatches(db,parent,start+interval)
   assert.equal(db.list().length,2)
   const latest=db.list()[0]
   assert.equal(latest.status,'decision')
   db.decide(latest.id,1,'')
-  checkWatches(db,parent,start+interval*2)
+  await checkWatches(db,parent,start+interval*2)
   assert.equal(db.list().length,2)
   writeFileSync(join(home,'next.js'),'v2')
-  checkWatches(db,parent,start+interval*3)
+  await checkWatches(db,parent,start+interval*3)
   assert.equal(db.list().length,3)
   db.close()
 })
@@ -163,7 +133,7 @@ test('one runner at a time, stop, interrupted state persisted without automatic 
   const f=fixture()
   const runs=[]
   function execute(opts){runs.push(opts);return ()=>opts.onDone({status:'stopped',summary:'Stopped'})}
-  let app=await serve({...f,runtime:{version:'test'},execute})
+  let app=await serve({...f,capacity:1,runtime:{version:'test'},execute})
   t.after(()=>app.stop())
   const {send,wait}=await client(app)
   const body={runner:'codex',project:1,title:'read',brief:'check',confirm:true}
@@ -171,11 +141,12 @@ test('one runner at a time, stop, interrupted state persisted without automatic 
   const {id:b}=await send('missions',{...body,requestId:randomUUID()})
   await wait(a,'running')
   await wait(b,'queued')
-  assert.equal(runs.length,1)
+  await until(()=>runs.length===1)
   await send('missions/'+a+'/stop',{})
   await wait(b,'running')
-  app.stop()
-  app=await serve({...f,runtime:{version:'test'},execute})
+  await until(()=>runs.length===2)
+  await app.stop()
+  app=await serve({...f,capacity:1,runtime:{version:'test'},execute})
   const after=await client(app)
   assert.equal((await after.get('missions/'+a)).status,'stopped')
   assert.equal((await after.get('missions/'+b)).status,'interrupted')
@@ -241,7 +212,7 @@ test('human verdict requires evidence and a reason, rejects stale edits and surv
   assert.equal(saved.evaluation.summary.series,(await get('missions/'+first.id)).evaluation.summary.series)
   await send(second+'/eval',{verdict:'fail',version:1,reason:'Wrong date.'})
   assert.equal((await get(second)).updated,saved.updated)
-  app.stop()
+  await app.stop()
   app=await serve({...f,runtime:null})
   const read=await bridge(app.origin,'read','SAL-00'+id)
   assert.equal(read.review.version,2)
@@ -264,4 +235,40 @@ test('brand assets are available offline, with local files excluded from the ser
   for(const path of ['/.salienceignore','/server.mjs','/lib/store.mjs']) {
     assert.equal((await fetch(app.origin+path)).status,404)
   }
+})
+
+test('only one scheduler owns a data folder, even across ports',async t=>{
+  const f=fixture()
+  const app=await serve({...f,runtime:null})
+  t.after(app.stop)
+  await assert.rejects(serve({...f,runtime:null}),/Another Salience server/)
+  const {send,get}=await client(app)
+  await send('workers',{limit:0},400)
+  await send('workers',{limit:3})
+  assert.equal((await get('state')).workers,3)
+  await app.stop()
+  const next=await serve({...f,runtime:null})
+  t.after(next.stop)
+  assert.equal((await client(next)).state.workers,3)
+})
+
+test('repeatable checks share history by criteria and the bridge searches only the selected project',async t=>{
+  const app=await serve({...fixture(),runtime:null})
+  t.after(app.stop)
+  const {send,wait}=await client(app)
+  const run=async (parent,op)=>{
+    const {id}=await send('missions',{project:1,title:'File test',runner:'check',parent,requestId:randomUUID(),
+      checks:[{path:'first.js',op,value:'v1'}]})
+    return wait(id,'complete')
+  }
+  const first=await run(null,'contains'), next=await run(first.id,'contains'), other=await run(first.id,'excludes')
+  assert.equal(first.evaluation.summary.verdict,'pass')
+  assert.equal(first.evaluation.summary.series,next.evaluation.summary.series)
+  assert.notEqual(first.evaluation.summary.series,other.evaluation.summary.series)
+  assert.equal(other.evaluation.summary.verdict,'fail')
+  await send('memory',{project:1,action:'remember',title:'Source',body:'cinnabar'})
+  const hits=await bridge(app.origin,'search','1',null,'cinnabar')
+  assert.equal(hits.length,1)
+  assert.equal(hits[0].kind,'memory')
+  await assert.rejects(bridge(app.origin,'search','99',null,'cinnabar'))
 })
