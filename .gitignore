@@ -1,0 +1,16 @@
+# Local workspace, database sidecars and exported mission records
+.orbit/
+.salienceignore
+*.sqlite
+*.sqlite-*
+SAL-*.json
+ORB-*.json
+
+# Local tooling and test fixtures
+.salience-test/
+salience-test-*/
+node_modules/
+*.log
+.env*
+.DS_Store
+Thumbs.db
