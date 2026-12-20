@@ -1,14 +1,14 @@
 # <img src="public/salience.svg" width="40" alt=""> Salience
 
-Run code reviews in parallel, inspect proposed changes, and see which checks passed. Salience puts each assignment, its evidence, and your decisions in one local inbox.
+Compare **Codex**, **Claude Code**, and **Google Antigravity** in one local workspace. Ask two agents for independent reviews, pass a draft between them, and see which checks passed.
 
-[Download ZIP](https://github.com/NI0xcolas/Salience/archive/refs/heads/main.zip) · [Launch](#launch-salience) · [Try your first mission](#run-your-first-mission) · [Features](#features) · [Eval cards](#read-an-eval-card) · [Guide](docs/guide.md)
+[Download ZIP](https://github.com/NI0xcolas/Salience/archive/refs/heads/main.zip) · [Launch](#launch-salience) · [Try your first mission](#run-your-first-mission) · [Shared spaces](#shared-spaces) · [Features](#features) · [Eval cards](#read-an-eval-card) · [Guide](docs/guide.md)
 
 ![Salience inbox showing two decisions waiting for review](docs/inbox.png)
 
 ## Launch Salience
 
-Install [Node.js 24 or newer](https://nodejs.org/en/download). The first mission runs locally. You don’t need a Codex account or an API key.
+Install [Node.js 24 or newer](https://nodejs.org/en/download). The first mission runs locally. You don’t need an AI account or an API key.
 
 **On Windows**
 
@@ -47,6 +47,17 @@ On an unmodified checkout, expect **4 of 4 checks passed**. Salience verifies th
 
 To compare two runs, choose **Overview → Run checks again → Run checks**. Keep the same rules. Open **Eval** on the new mission and scroll to **Run history**.
 
+## Shared spaces
+
+1. [Connect two agents](docs/guide.md#connect-agents) and open **Shared spaces → Compare agents**.
+2. Pick the project and both agents. Enter one assignment and confirm each provider. Click **Run both**. Each agent receives its own source copy and the same instructions. Neither gets the other’s answer.
+3. Compare the reports and evidence side by side. Check **Same source** and the individual verdicts. Select **Open mission → Eval** for the full card.
+4. Choose **Follow up** under one answer or **Ask about both**. Pick the next agent, preview the shared context, then confirm the new run.
+
+![Codex and Google Antigravity independently reviewing the same discount calculation](docs/shared-space.png)
+
+Already have a draft? Choose **Continue draft**, select another agent, and check **Restore the saved patch**. Salience checks the original files before restoring the patch into a new copy. [See the handoff guide](docs/guide.md#review-a-patch-or-resume-a-draft).
+
 ## Features
 
 | I want to… | Where to go |
@@ -54,8 +65,8 @@ To compare two runs, choose **Overview → Run checks again → Run checks**. Ke
 | See what needs my decision | **Inbox → Needs you**. Read the assignment, evidence, and timeline together. |
 | Find changes since a known point | **New mission → Source comparison**. Review added, changed, and removed files before updating the baseline. |
 | Check files without a model | **New mission → Integrity check**. Verify the copy, JavaScript and JSON syntax, and your own file rules. |
-| Ask Codex to investigate | [**New mission → Codex review**](docs/guide.md#try-a-codex-review). Get a read-only report with evidence and any questions. |
-| Review proposed edits | [**New mission → Codex draft**](docs/guide.md#review-a-patch-or-resume-a-draft). Inspect and download a patch. Salience leaves the original project untouched. |
+| Investigate a question | [**New mission → Review**](docs/guide.md#connect-agents). Get a read-only report with evidence and any questions. |
+| Review proposed edits | [**New mission → Draft**](docs/guide.md#review-a-patch-or-resume-a-draft). Inspect and download a patch. Salience leaves the original project untouched. |
 | Run work in parallel | **Settings → Parallel workers**. Choose 1–4 workers, with two by default. Each review, draft, or check gets its own source copy. |
 | Reuse what I’ve learned | [**Memory**](docs/guide.md#share-project-memory-with-a-mission). Search reports and decisions, or save a project fact for future missions. |
 | Repeat a check or review | [**Automations**](docs/guide.md#schedule-checks-and-reviews). Set a schedule or trigger on a changed scan, then choose a run limit. |
@@ -75,7 +86,7 @@ Open **Eval** inside a mission for each check, its result, and supporting eviden
 | Failed | Read the reason under the failed check. Fix the issue and repeat the mission. |
 | Passed | Read what the card covered before relying on the result. |
 
-Codex reports, drafts, research briefs, and handoffs need evidence and a human verdict to pass. A failed required check blocks a passing verdict. Answering a question records your decision. It does not launch another run.
+Agent reports, drafts, research briefs, and handoffs need evidence and a human verdict to pass. A failed required check blocks a passing verdict. Answering a question records your decision. It does not launch another run.
 
 ![Two matching integrity checks in Evals, with the four checks and both runs visible](docs/eval-card.png)
 
@@ -90,13 +101,13 @@ Put the two folders next to each other. For example, if Salience lives in `work/
 
 **Settings → Source watch** checks for changes about every 15 minutes while Salience runs. It waits for you to resolve the last comparison. A watch can trigger an enabled automation.
 
-## Use Codex
+## Use one agent
 
-Install the [Codex CLI](https://github.com/openai/codex), sign in, then restart Salience. Choose **Codex review** to investigate a question or **Codex draft** to propose edits. For a first review, try asking about Salience itself.
+[Connect the CLI you use](docs/guide.md#connect-agents). Choose **New mission → Review · read-only** to investigate a question or **Draft · isolated edits** to propose changes. Select the agent. Leave **Second opinion** set to **Just one agent** for a single review.
 
 > What happens when I pause an automation while a run is queued? Show me the code and the test that cover it.
 
-Codex can send project content to the model provider and use your allowance. Start with a trusted project. Review the [file exclusions and privacy limits](docs/guide.md#scope-and-privacy) before enabling model runs.
+Each run can send project content to the selected provider and use its allowance. Start with a trusted project. Review [file exclusions and privacy limits](docs/guide.md#scope-and-privacy) before enabling model runs.
 
 ## Troubleshooting
 
@@ -104,7 +115,7 @@ Codex can send project content to the model provider and use your allowance. Sta
 | --- | --- |
 | `node` is missing or the launcher closes | Run `node --version` in a new terminal. Install Node.js 24 or newer, then reopen the launcher. |
 | The browser can’t connect | Keep the server terminal open and use [127.0.0.1:4317](http://127.0.0.1:4317/). Check its output for startup errors. |
-| The startup card reports a Codex failure | Local checks still work. For model runs, check `codex --version` and `codex login status`, then restart Salience. |
+| An agent is missing or signed out | Local checks still work. Open **Settings → Agents**, sign in with the listed command, then select **Refresh connections**. Restart Salience if you changed your PATH. |
 | The wrong files were scanned | Check the selected project and **Evidence**. **Local inspector** compares files against a baseline. Choose **Integrity check** for file rules. |
 
 See the [full guide](docs/guide.md) for patch recovery, schedules, memory, terminal handoffs, backups, and running the tests.

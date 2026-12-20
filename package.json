@@ -1,8 +1,8 @@
 {
   "name": "salience-workspace",
   "private": true,
-  "version": "0.4.0",
-  "description": "A local inbox for source changes, agent reports and human decisions.",
+  "version": "0.5.0",
+  "description": "Compare Codex, Claude Code and Google Antigravity reviews in a local workspace.",
   "license": "Apache-2.0",
   "type": "module",
   "engines": { "node": ">=24" },

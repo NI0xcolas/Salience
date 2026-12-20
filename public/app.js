@@ -1,3 +1,4 @@
+import {spaces,agentName,agentOptions,agentOf} from './spaces.js'
 import {operations} from './operations.js'
 import {icon} from './icons.js'
 import {drawFocus} from './focus.js'
@@ -6,15 +7,15 @@ const $=id=>document.getElementById(id)
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
 const key=id=>'SAL-'+String(id).padStart(3,'0')
 const running=m=>['running','queued'].includes(m.status)
-const names={check:'Integrity check',draft:'Codex draft',system:'System',scan:'Local inspector',codex:'Codex CLI',research:'Research brief',handoff:'Handoff'}
-const icons={scan:'scan',codex:'terminal'}
+const names={check:'Integrity check',system:'System',scan:'Local inspector',research:'Research brief',handoff:'Handoff'}
+const runnerName=m=>agentName(agentOf(m))?agentName(agentOf(m))+(m.runner==='draft'?' draft':' review'):names[m.runner]
 const labels={decision:'Needs you',complete:'Completed',failed:'Failed',running:'Running',queued:'Queued',interrupted:'Interrupted',stopped:'Stopped'}
 const statusIcon=s=>({running:'run',queued:'pending',interrupted:'failed'}[s]||s)
 const navs={inbox:['Inbox','inbox'],missions:['All missions','layers'],evals:['Evals','shield'],activity:['Activity','pulse'],archive:['Archive','archive']}
 const root=document.documentElement
 try {if(localStorage.getItem('salience-theme')==='dark')root.dataset.theme='dark'} catch {}
 const selected=new Map(), drafts=new Map()
-let state={workers:2,automations:[],projects:[],missions:[],events:[]}, mode='inbox', project=0, filter='all', active=0, tab='overview',
+let state={agents:{},workers:2,automations:[],projects:[],missions:[],events:[]}, mode='inbox', project=0, filter='all', active=0, tab='overview',
     detail=null, list=[], query='', searching=false, online=true, stopped=false, busy=false, loading=0, toastTimer, detailRequest=0
 const proj=id=>state.projects.find(p=>p.id===id) || {}
 const clockFormat=new Intl.DateTimeFormat('en-US',{hour:'numeric',minute:'2-digit'})
@@ -35,6 +36,7 @@ const projectMark=icon('folder',16)
 const modal=$('modal')
 const ops=operations({state:()=>state,project:()=>project||detail?.project||1,dialog,api,sync,esc,stamp,key,modal,
  open:id=>navigate('missions',0,id)})
+const shared=spaces({state:()=>state,project:()=>project,modal,dialog,api,key,esc,compose:newMission,fail:failure})
 const firstTab=()=>mode==='activity'?'history':mode==='evals'?'eval':'overview'
 const link=id=>mode==='evals'?'#evals'+(id?'-'+id:''):id?'#mission-'+id:location.pathname
 
@@ -75,6 +77,7 @@ function drawRail(){
   <button class="new primary" data-do="new" aria-keyshortcuts="N">${icon('plus',18)}New mission<kbd aria-hidden="true">N</kbd></button>
   <nav aria-label="Missions">
     ${Object.entries(navs).map(([id,[name,glyph]])=>`<button data-do="nav" data-id="${id}" class="${mode===id?'selected':''}" aria-pressed="${mode===id}">${icon(glyph)}${name}${id==='inbox' && need?`<span class="count">${need}</span>`:''}</button>`).join('')}
+    <button data-do="spaces">${icon('layers')}Shared spaces</button>
     <button data-do="memory">${icon('book')}Memory</button>
     <button data-do="automations">${icon('bolt')}Automations</button>
   </nav>
@@ -97,7 +100,7 @@ const pageSize=80
 let pageIndex=0
 function drawList(reveal=false){
  const term=query.toLowerCase().trim()
- const matches=m=>[key(m.id),key(m.id).replace('SAL-','ORB-'),m.title,m.preview,proj(m.project).name,names[m.runner],m.evaluation.scope].join(' ').toLowerCase().includes(term)
+ const matches=m=>[key(m.id),key(m.id).replace('SAL-','ORB-'),m.title,m.preview,proj(m.project).name,runnerName(m),m.evaluation.scope].join(' ').toLowerCase().includes(term)
  const visible=state.missions.filter(m=>(!project||m.project===project) && (mode==='archive'?m.archived:mode==='missions'||mode==='activity'||mode==='evals'||!m.archived))
  list=visible.filter(m=>(filter==='all'||(mode==='evals'?m.evaluation.verdict===filter:filter==='running'?running(m):m.status===filter)) && (!term||matches(m)))
  if(mode==='inbox') list.sort((a,b)=>Number(b.status==='decision')-Number(a.status==='decision'))
@@ -117,7 +120,7 @@ function drawList(reveal=false){
    const row=m=>`<button class="mission ${active===m.id?'on':''}" data-do="open" data-id="${m.id}" aria-pressed="${active===m.id}">
      <div class="row-title">${status(m.status,true)}<strong>${esc(m.title)}</strong>${!m.read&&active!==m.id?'<span class="unread"></span>':''}</div>
      <span class="preview">${esc(m.preview)}</span>
-     <div class="rowhead"><span>${esc(proj(m.project).name)}</span><i></i><span>${names[m.runner]}</span><time title="${stamp(m.updated)}">${day(m.updated)==='Today'?time(m.updated):day(m.updated)}</time></div></button>`
+     <div class="rowhead"><span>${esc(proj(m.project).name)}</span><i></i><span>${runnerName(m)}</span><time title="${stamp(m.updated)}">${day(m.updated)==='Today'?time(m.updated):day(m.updated)}</time></div></button>`
    html=shown.map(row).join('')
  }
  if(mode!=='activity' && list.length>pageSize)html+=`<div class="paging">
@@ -156,8 +159,8 @@ function overview(m){
    out+=`<section class="choice" aria-label="${esc(d.question)}">${setup?'':`<h3>${esc(d.question)}</h3>`}
    <div class="choices">${d.options.map((name,i)=>`<label class="option">
      <input type="radio" name="answer" value="${i}" ${pick===i?'checked':''}>
-     ${d.values?`<span class="option-icon">${icon(icons[d.values[i]],21)}</span>`:''}
-     <span class="answer"><strong>${esc(name)}${d.values?.[i]==='codex'&&state.version?`<small class="version">v${esc(state.version)}</small>`:''}</strong>${d.descriptions?.[i]?`<small>${esc(d.descriptions[i])}</small>`:''}</span>
+     ${d.values?`<span class="option-icon">${icon(d.values[i]==='scan'?'scan':'terminal',21)}</span>`:''}
+     <span class="answer"><strong>${esc(name)}${state.agents[d.values?.[i]]?.version?`<small class="version">v${esc(state.agents[d.values[i]].version)}</small>`:''}</strong>${d.descriptions?.[i]?`<small>${esc(d.descriptions[i])}</small>`:''}</span>
      <span class="radio"></span></label>`).join('')}</div>
     <div class="decide"><button class="primary" data-do="decide">${m.kind==='preference'?'Save default':m.runner==='scan'?'Confirm choice':'Record decision'}${icon('arrow',16)}</button>
     <small>${m.kind==='preference'?'No mission will start.':m.runner==='scan'?'Source files stay unchanged.':'This records your choice only.'}</small></div></section>`
@@ -167,9 +170,11 @@ function overview(m){
    out+='<div class="after">'
    if (m.runner==='scan')out+='<button class="secondary" data-do="rescan">'+icon('restore',15)+'Scan again</button>'
    if (m.runner==='research' || m.runner==='system')out+='<button class="secondary" data-do="tab" data-id="evidence">'+icon('book',15)+'View evidence</button>'
-   if(state.version||m.runner==='check')out+=`<button class="secondary" data-do="follow">${icon('restore',15)}${m.runner==='check'?'Run checks again':['failed','interrupted','stopped'].includes(m.status)?(m.checkpoint||m.hasPatch?'Continue from checkpoint':'Retry mission'):m.runner==='draft'?'Continue draft':'Ask a follow-up'}</button>`
+   if(Object.values(state.agents).some(a=>a.ready)||m.runner==='check')out+=`<button class="secondary" data-do="follow">${icon('restore',15)}${m.runner==='check'?'Run checks again':['failed','interrupted','stopped'].includes(m.status)?(m.checkpoint||m.hasPatch?'Continue from checkpoint':'Retry mission'):m.runner==='draft'?'Continue draft':'Ask a follow-up'}</button>`
    out+='</div>'
  }
+ if(agentName(agentOf(m))||m.space)out+=`<div class="working space-strip"><span>${m.peer||m.independent?'Independent reviews':'Shared space'} · ${key(m.space||m.id)}</span>
+  <button class="secondary" data-do="space-mission" data-id="${m.id}">${m.peer||m.independent?'Compare answers':'Open space'}</button></div>`
  out+=ops.progress(m)
  const notes=m.events.filter(e=>e.title==='Operator note')
  if(notes.length)out+=`<section class="log"><h3>Notes</h3>${points(notes)}</section>`
@@ -194,7 +199,7 @@ function drawDetail(replace=false){
  $('detail').innerHTML=`<div class="inside ${replace?'enter':''}">
    <div class="mast">
     <div class="mastinfo"><h2>${esc(m.title)}</h2>
-    <div class="meta">${status(m.status)}<i></i>${names[m.runner]}<i></i><time>${stamp(m.created)}</time>${m.archived?'<span>Archived</span>':''}</div></div>
+    <div class="meta">${status(m.status)}<i></i>${runnerName(m)}<i></i><time>${stamp(m.created)}</time>${m.archived?'<span>Archived</span>':''}</div></div>
     <canvas id="focus" width="900" height="600" aria-hidden="true"></canvas>
    </div>
    <div class="tabs" role="group" aria-label="Mission views">${tabs.map(([id,name])=>`<button class="${id===tab?'chosen':''}" aria-pressed="${id===tab}" data-do="tab" data-id="${id}">${name} ${id==='evidence'?`<span>${m.evidence.length}</span>`:id==='eval'?`<i class="eval-dot v-${m.evaluation.summary.verdict}"></i>`:''}</button>`).join('')}</div>
@@ -251,6 +256,7 @@ async function sync(force=false){
   const first=!state.token
   data.missions.forEach(display)
   state=data
+  shared.refresh()
   if(first){
     return routeHash()
   }
@@ -267,56 +273,139 @@ function dialog(title,body,form=''){
  modal.scrollTop=0
  if(!modal.open)modal.showModal()
 }
-function newMission(runner=state.runner,follow=false){
- const old=follow?detail:null, p=old?.project||project||1
- const resume=old&&(['failed','interrupted','stopped'].includes(old.status)||runner==='check')
- const heading=old?(resume?'Continue ':'Follow-up to ')+key(old.id):'New mission'
- const job=old?(resume?old.title:'Follow-up · '+old.title).slice(0,120):''
- const choices={check:'Integrity check · local',scan:'Source comparison · local',codex:'Codex review · read-only',draft:'Codex draft · isolated edits'}
- dialog(heading,`
+function newMission(runner=state.runner,old=null,options={}){
+ const {pair=false,independent=false,additional}=options
+ const other=old?agentOf(old):''
+ const p=old?.project||project||1, all=state.agents
+ const eligible=Object.keys(all).filter(id=>all[id].ready&&(!independent||id!==other))
+ const selected=[runner,other,state.runner,...eligible].find(id=>eligible.includes(id))
+ const retry=old&&(['failed','interrupted','stopped'].includes(old.status)||runner==='check')
+ const kind=all[runner]?'review':runner
+ const title=independent?'Independent review':additional?'Ask about both reviews':pair?'Compare agents':old?'Continue '+key(old.id):'New mission'
+ const job=old?(independent||retry?old.title:'Follow-up · '+old.title).slice(0,120):''
+ const choices={review:'Review · read-only',draft:'Draft · isolated edits',check:'Integrity check · local',scan:'Source comparison · local'}
+ dialog(title,`
   <div class="pair">${ops.projects(p,Boolean(old))}
-   <label>Runner<select name="runner" ${old?'disabled':''}>${Object.entries(choices).map(([v,label])=>
-    `<option value="${v}" ${runner===v?'selected':''} ${['draft','codex'].includes(v)&&!state.version?'disabled':''}>${label}</option>`).join('')}</select></label></div>
+   <label>Runner<select name="runner" ${pair||independent||old?.runner==='check'?'disabled':''}>${Object.entries(choices).map(([v,label])=>
+    `<option value="${v}" ${kind===v?'selected':''} ${(old&&v!==kind&&['scan','check'].includes(v))||(!eligible.length&&['review','draft'].includes(v))?'disabled':''}>${label}</option>`).join('')}</select></label></div>
+  <div id="agents" class="pair"><label>Agent<select name="provider">${agentOptions(all,selected,independent?other:null)}</select></label>
+    <label id="second-label">Second opinion<select name="compare"></select></label></div>
+  <p id="availability" class="hint"></p>
   <label>Mission title<input name="title" maxlength="120" value="${esc(job)}" autocomplete="off"></label>
-  <div id="codex-fields">
-    <label>Assignment<textarea name="brief" rows="4" placeholder="What should Codex do? What would count as evidence?" maxlength="16000">${esc(resume?old.brief:'')}</textarea></label>
-    <p class="hint">${old?'A fresh session receives the prior assignment, checkpoint, result and decision. ':''}<span id="access"></span> Project content may go to the model. Runs stop after 20 minutes.</p>
-    ${old?.hasPatch&&runner==='draft'?'<label class="confirm"><input type="checkbox" name="restore">Restore the saved patch if the source still matches</label>':''}
-    <label class="confirm"><input type="checkbox" name="memory">Include up to five matching facts and reports</label>
-    <label class="confirm"><input type="checkbox" name="confirm">Use my Codex allowance for this run</label>
+  <div id="agent-fields">
+    <label>Assignment<textarea name="brief" rows="4" placeholder="What should the agent investigate? What would count as evidence?" maxlength="16000" ${independent?'readonly':''}>${esc(independent||retry?old.brief:additional?'Compare the findings, verify the disagreements against the source, and recommend the next step.':'')}</textarea></label>
+    ${old?.hasPatch&&!independent?'<label class="confirm" id="restore-label"><input type="checkbox" name="restore">Restore the saved patch in the new worker copy</label>':''}
+    ${independent?'':'<label class="confirm"><input type="checkbox" name="memory">Include up to five matching facts and reports</label>'}
   </div>
   <p id="local-fields" class="hint"></p>
   ${ops.criteria(old?.checks)}
+  <div id="consent">
+    <p class="hint" id="access"></p>
+    <button type="button" data-do="preview-share" class="secondary" id="preview-share">Preview shared context</button>
+    <div id="preview-body" hidden></div>
+    <label class="confirm"><input type="checkbox" name="confirm"><span id="confirm-name"></span></label>
+    <label class="confirm" id="second-approval"><input type="checkbox" name="confirmCompare"><span id="confirm-second"></span></label>
+  </div>
   <div class="form-actions"><button type="button" data-do="dismiss" class="secondary">Cancel</button><button class="primary" id="launch">Start mission</button></div>`,'compose')
- const form=$('compose'),fields=form.elements
- form.dataset.parent=old?.id||''
+ const form=$('compose'),f=form.elements
+ if(independent)f.criteria.readOnly=true
+ form.dataset.parent=old&&!independent?old.id:''
+ form.dataset.independent=independent?old.id:''
+ form.dataset.additional=additional||''
  form.dataset.key=crypto.randomUUID()
- const change=()=>{
-   const mode=fields.runner.value,ai=mode==='codex'||mode==='draft'
-   $('local-fields').hidden=ai
-   $('local-fields').textContent=mode==='scan'?'Compare eligible source files with the last accepted baseline. No model call.':
-    'Parse JavaScript and JSON and verify files in a separate source copy. No project code runs and no model is called.'
-   $('access').textContent=mode==='draft'?'Edits stay in a separate copy. Review the patch before applying it.':'Codex inspects a read-only copy.'
-   $('codex-fields').hidden=!ai
-   form.querySelector('.criteria').hidden=mode==='scan'
-   fields.brief.required=ai
-   fields.confirm.required=ai
-   fields.confirm.checked=false
-   fields.title.placeholder=ai?'Defaults to the assignment':'Optional'
-   $('launch').textContent={codex:'Run review',draft:'Start draft',check:'Run checks',scan:'Run local scan'}[mode]
+ function resetPreview(){
+   delete form.dataset.context
+   $('preview-body').hidden=true
+   f.confirm.checked=f.confirmCompare.checked=false
  }
- fields.runner.onchange=change
- change()
- ;(old&&fields.brief.required?fields.brief:fields.title).focus()
+ function update(rebuild=false){
+   const mode=f.runner.value, ai=mode==='review'||mode==='draft'
+   const provider=f.provider.value,a=all[provider]
+   if(rebuild)f.compare.innerHTML=(pair?'':'<option value="">Just one agent</option>')+agentOptions(all,'',provider)
+   const show=mode==='review'&&!old
+   const b=show&&all[f.compare.value]
+   const needsPreview=Boolean(ai&&old&&!independent&&(additional||all[other]&&provider!==other))
+   $('agents').hidden=$('consent').hidden=$('agent-fields').hidden=!ai
+   $('second-label').hidden=!show
+   $('second-approval').hidden=!b
+   $('local-fields').hidden=ai
+   $('local-fields').textContent=mode==='scan'?'Compare eligible files with the accepted baseline. No model call.':
+    'Verify a separate source copy and parse JavaScript and JSON. No project code runs and no model is called.'
+   $('availability').hidden=!ai
+   $('availability').innerHTML=`${b?'Two independent reviews of the same source. Each uses its own allowance.':independent?'Same assignment and checks. No earlier report or memory is sent.':mode==='draft'?'Edits stay in a separate copy for patch review.':'Review a separate source copy.'}
+    <button type="button" class="textbtn" data-do="settings">Manage agents</button>`
+   $('access').textContent=(old&&!independent?'Share the selected findings and decisions. ':'')+'Project content may go to the selected provider'+(b?'s':'')+'. Runs stop after 20 minutes.'
+   if(f.restore){
+     $('restore-label').hidden=mode!=='draft'
+     if(mode!=='draft')f.restore.checked=false
+     if(mode==='review')$('access').textContent+=' This review reads the original source. Switch to Draft to restore the patch.'
+   }
+   form.querySelector('.criteria').hidden=mode==='scan'
+   f.brief.required=f.confirm.required=ai
+   f.confirmCompare.required=Boolean(b)
+   const consent=a=>a?.ready?'Use '+a.name+' · '+(a.model||a.login):'Connect an agent in Settings'
+   $('confirm-name').textContent=consent(a)
+   $('confirm-second').textContent=consent(b)
+   $('preview-share').hidden=!ai||!(old&&!independent||f.memory?.checked)
+   $('preview-share').textContent=needsPreview?'Review context before sending':'Preview shared context'
+   form.dataset.needs=needsPreview?'yes':'no'
+   f.title.placeholder=ai?'Defaults to the assignment':'Optional'
+   $('launch').disabled=ai&&(!a?.ready||pair&&!b?.ready)
+   $('launch').textContent=b?'Run both':{review:'Run review',draft:'Start draft',check:'Run checks',scan:'Run local scan'}[mode]
+ }
+ form.oninput=e=>{
+   if(e.target===f.confirm||e.target===f.confirmCompare)return
+   resetPreview()
+   update(e.target===f.provider||e.target===f.runner)
+ }
+ update(true)
+ ;(old&&f.brief.required&&!independent?f.brief:f.title).focus()
+}
+
+function missionBody(form){
+ const f=form.elements,project=Number(f.project.value),mode=f.runner.value
+ const ai=mode==='review'||mode==='draft'
+ const runner=mode==='review'?f.provider.value:mode
+ const brief=ai?f.brief.value.trim():mode==='check'?'Check source integrity.':'Compare the eligible source files with the project baseline.'
+ const title=f.title.value.trim()||(ai?brief.slice(0,92):(mode==='check'?'Check ':'Compare ')+proj(project).name+' source files')
+ return {project,runner,title,brief,provider:ai?f.provider.value:undefined,confirm:f.confirm.checked,
+   compare:mode==='review'&&!$('second-label').hidden&&f.compare.value||undefined,confirmCompare:f.confirmCompare.checked,
+   memory:ai&&f.memory?.checked,restore:mode==='draft'&&f.restore?.checked,checks:mode==='scan'?[]:ops.parseChecks(f.criteria),
+   requestId:form.dataset.key,parent:Number(form.dataset.parent)||null,independent:Number(form.dataset.independent)||undefined,
+   additional:Number(form.dataset.additional)||undefined,contextId:form.dataset.context}
+}
+
+async function previewShare(){
+ const form=$('compose'),body=missionBody(form)
+ if(!body.brief)throw new Error('Write the assignment before previewing.')
+ const {shared,contextId}=await api('context',body)
+ if(!form.isConnected||JSON.stringify(missionBody(form))!==JSON.stringify(body))return
+ const report=x=>`<section><b>${key(x.id)} · ${esc(x.status)}</b>
+   <p>${esc([x.task,x.summary,x.question,x.answer,...(x.evidence||[])].filter(Boolean).join('\n'))}</p>
+   ${x.checkpoint?`<pre>${esc(JSON.stringify(x.checkpoint,null,2))}</pre>`:''}
+   ${x.checks?.map(c=>`<p>${esc(c.join(' · '))}</p>`).join('')||''}</section>`
+ const entries=[shared.prior,shared.additional].filter(Boolean).map(report).join('')+
+   shared.context.map(x=>`<section><b>${esc(x.title)} ${esc(x.verdict)}</b><p>${esc(x.body)}</p></section>`).join('')
+ form.dataset.context=contextId
+ form.elements.confirm.checked=form.elements.confirmCompare.checked=false
+ $('preview-body').innerHTML=`<p class="hint">Along with your assignment, file rules and a working copy${body.restore?' with the saved patch':''}, the selected agent receives the following context.</p>
+  <div class="shared-preview">${entries||'No related reports or facts.'}</div>`
+ $('preview-body').hidden=false
+ $('preview-body').scrollIntoView({block:'nearest'})
 }
 function settings(){
  dialog('Workspace settings',`
    <div class="setting"><b>Default runner</b><div class="segmented">
-   ${['codex','scan'].map(value=>`<button type="button" data-do="default" data-id="${value}" class="${state.runner===value?'on':''}" ${value==='codex'&&!state.version?'disabled':''}>${names[value]}</button>`).join('')}</div></div>
+   ${[...Object.keys(state.agents),'scan'].map(v=>`<button type="button" data-do="default" data-id="${v}" class="${state.runner===v?'on':''}" ${v!=='scan'&&!state.agents[v].ready?'disabled':''}>${agentName(v)||'Local'}</button>`).join('')}</div></div>
+
    <div class="setting"><b>Parallel workers</b><div class="segmented">${[1,2,3,4].map(n=>`<button type="button" data-do="workers" data-id="${n}" class="${state.workers===n?'on':''}" aria-pressed="${state.workers===n}">${n}</button>`).join('')}</div></div>
    <p class="hint">${state.missions.filter(m=>m.status==='running').length} running · ${state.missions.filter(m=>m.status==='queued').length} queued. Lowering the limit lets active work finish.</p>
-   <div class="setting"><b>Codex CLI</b><span>${state.version?'v'+esc(state.version)+' detected':'Unavailable'}</span></div>
-   <p class="hint">Sign-in at startup · ${esc(state.login)}. Reviews use your existing CLI login. Local scans run on this computer.</p>
+   <div class="watch"><div class="setting"><b>Agents</b><button type="button" class="textbtn" data-do="refresh-agents">Refresh connections</button></div>
+    ${Object.values(state.agents).map(a=>`<div class="connection">
+      <div class="setting"><b>${esc(a.name)}</b><span>${a.version?'v'+esc(a.version):'Install the CLI'}</span></div>
+      <small class="${a.ready?'v-pass':''}">${a.ready?esc(a.model||a.login):a.version?esc(a.login):'Unavailable'}</small>
+      ${a.ready?'':`<code>${esc(a.setup)}</code>`}</div>`).join('')}
+    <p class="hint">Run the sign-in command in the Salience folder, then refresh connections. The CLI keeps your credentials. Each agent uses its own allowance.</p></div>
    <div class="watch"><b>Source watch</b><p class="hint">Compare files every 15 minutes while Salience runs. Changes appear as a decision and can trigger your enabled automations.</p>
    ${state.projects.map(p=>`<div class="setting"><div><b>${esc(p.name)}</b><small>${!p.baseline?'Accept a source baseline first':p.watch?(p.lastCheck?'Last checked '+stamp(p.lastCheck):'Waiting for first check'):'Off'}</small></div>
    <button type="button" class="secondary" data-id="${p.id}" data-do="watch" ${!p.baseline?'disabled':''}>${p.watch?'Pause':'Enable'}</button></div>`).join('')}</div>
@@ -373,7 +462,14 @@ async function act(action,id){
    return
  }
  case 'new':document.body.classList.remove('show-rail');return newMission()
- case 'follow':return newMission(['check','draft'].includes(detail.runner)?detail.runner:'codex',true)
+ case 'follow':return newMission(['check','draft'].includes(detail.runner)?detail.runner:'review',detail)
+ case 'preview-share':return previewShare()
+ case 'refresh-agents':
+   modal.querySelector('[data-do="refresh-agents"]').textContent='Checking…'
+   await api('providers',{});await sync(true);settings();return
+ case 'space-mission':case 'space':case 'spaces':case 'pair':case 'handoff':case 'independent':case 'combine':
+   document.body.classList.remove('show-rail')
+   return shared.act(action,id)
  case 'workers':await api('workers',{limit:Number(id)});await sync(true);settings();return
  case 'rescan':
    newMission('scan')
@@ -455,17 +551,15 @@ document.addEventListener('submit',async e=>{
  const f=e.target, field=f.elements
  try{
   if(f.id==='compose'){
-   const project=Number(field.project.value)
-   const runner=field.runner.value
-   const ai=runner==='codex'||runner==='draft'
-   const brief=ai?field.brief.value.trim():runner==='check'?'Check source integrity.':'Compare the eligible source files with the project baseline.'
-   const title=field.title.value.trim()||(ai?brief.slice(0,92):(runner==='check'?'Check ':'Compare ')+proj(project).name+' source files')
-   const {id}=await api('missions',{project,runner,title,brief,confirm:field.confirm.checked,
-     memory:ai&&field.memory.checked,restore:field.restore?.checked,checks:runner==='scan'?[]:ops.parseChecks(field.criteria),
-     requestId:f.dataset.key,parent:Number(f.dataset.parent)||null})
+   if(f.dataset.needs==='yes'&&!f.dataset.context){
+     await previewShare()
+     throw new Error('Review what will be shared, then confirm the agent.')
+   }
+   const {id,peer}=await api('missions',missionBody(f))
    modal.close()
    await sync(true)
    await navigate('inbox',0,id)
+   if(peer)await shared.act('space',String(id))
   } else if(f.id==='review-form'){
     const id=Number(f.dataset.id)
     await api('missions/'+id+'/eval',{version:Number(f.dataset.version),verdict:field.verdict.value,reason:field.reason.value})

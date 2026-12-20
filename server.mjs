@@ -6,16 +6,17 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { mkdirSync, readFileSync, lstatSync } from 'node:fs'
 import { Ledger, active, keyOf } from './lib/store.mjs'
 import { inspect, projectPath } from './lib/inventory.mjs'
-import { runCodex, detectCodex } from './lib/codex.mjs'
+import { describe, detectProviders, executeProvider, isProvider, canRun } from './lib/providers.mjs'
+import { enqueue } from './lib/spaces.mjs'
 import { createPool } from './lib/pool.mjs'
-import { cleanupStale, validateChecks } from './lib/workspace.mjs'
+import { cleanupStale } from './lib/workspace.mjs'
 import { rules, configure, dispatch } from './lib/automations.mjs'
 import { welcome } from './lib/briefing.mjs'
 import { watches, setWatch, checkWatches } from './lib/watch.mjs'
 
 const root = dirname(fileURLToPath(import.meta.url))
 const release=JSON.parse(readFileSync(join(root,'package.json'),'utf8')).version
-const staticFiles = new Map(['index.html','Geist-Variable.woff2','app.js','operations.js','style.css','salience.svg','icons.js','evals.js','focus.js'].map(name=>
+const staticFiles = new Map(['index.html','Geist-Variable.woff2','app.js','operations.js','spaces.js','style.css','salience.svg','icons.js','evals.js','focus.js'].map(name=>
   [name==='index.html'?'/':'/'+name,[name,{'html':'text/html','css':'text/css','js':'text/javascript','svg':'image/svg+xml','woff2':'font/woff2'}[name.split('.').pop()]]]))
 const text = (value,max,optional=false) => {
   if (typeof value!=='string' || value.length>max || (!optional && !value.trim())) throw new Error('Check the required text and length.')
@@ -23,8 +24,12 @@ const text = (value,max,optional=false) => {
 }
 
 export async function serve({port=4317,home=root,parent=dirname(home),data=join(home,'.orbit'),
-  runtime=detectCodex(),execute=runCodex,capacity=2,checkpointMs}={}) {
+  runtime,providers,execute=executeProvider,capacity=2,checkpointMs}={}) {
   const token=randomUUID()
+  const installed=providers??(runtime===undefined?await detectProviders():{codex:runtime})
+  const info=()=>describe(installed)
+  let refreshing
+  const available=id=>isProvider(id)&&canRun(id,installed[id])
   if(!Number.isInteger(capacity)||capacity<1||capacity>4)throw new Error('Choose 1 to 4 workers.')
   let lock, db, ready=false, closing=false, checking=false
   const watchAbort=new AbortController()
@@ -47,7 +52,7 @@ export async function serve({port=4317,home=root,parent=dirname(home),data=join(
     if (!db.get('initialized')) {
       let first
       try {first=inspect(home,null)} catch(e){first={error:e.message}}
-      welcome(db,home,runtime,port,first)
+      welcome(db,home,port,first,info())
     }
     db.recover()
     await cleanupStale(data)
@@ -59,9 +64,9 @@ export async function serve({port=4317,home=root,parent=dirname(home),data=join(
   }
 
   function trigger(change){
-    if(!closing && dispatch(db,{change,runtime}))pool.pump()
+    if(!closing && dispatch(db,{change,runtime:installed}))pool.pump()
   }
-  const pool=createPool({db,parent,data,runtime,execute,capacity,checkpointMs,onFinish(m){
+  const pool=createPool({db,parent,data,providers:installed,execute,capacity,checkpointMs,onFinish(m){
     if(m.runner==='scan' && m.status==='decision' && m.previous)trigger(m)
     else if(m.automation)trigger()
   }})
@@ -83,7 +88,7 @@ export async function serve({port=4317,home=root,parent=dirname(home),data=join(
       pool.pump()
       return {ok:true}
     }
-    if(path==='/api/automations')return configure(db,body,runtime)
+    if(path==='/api/automations')return configure(db,body,installed)
     if(path==='/api/memory'){
       const p=db.project(body.project)
       if(body.action==='forget'){
@@ -105,62 +110,27 @@ export async function serve({port=4317,home=root,parent=dirname(home),data=join(
       return {project:db.tx(()=>db.addProject(path))}
     }
     if(path==='/api/default') {
-      if (body.runner!=='scan' && !(body.runner==='codex' && runtime)) throw new Error('Runner unavailable.')
+      if (body.runner!=='scan' && !available(body.runner)) throw new Error('Runner unavailable.')
       db.tx(()=>{
         const setup=db.list().find(m=>m.status==='decision' && m.runner==='system')
-        if(setup) db.decide(setup.id,db.find(setup.id).decision.values.indexOf(body.runner),'Selected in settings.')
-        else db.set('runner',body.runner)
+        if(!setup)return db.set('runner',body.runner)
+        const {decision}=db.find(setup.id)
+        if(!decision.values.includes(body.runner)){
+          decision.values.push(body.runner)
+          decision.options.push(info()[body.runner]?.name||'Local inspector')
+          decision.descriptions.push('Selected in workspace settings.')
+          db.update(setup.id,{decision},false)
+        }
+        db.decide(setup.id,decision.values.indexOf(body.runner),'Selected in settings.')
       })
       return {ok:true}
     }
-    if(path==='/api/missions') {
-      const p=db.project(body.project)
-      projectPath(p.path,parent)
-      const runner=body.runner
-      if (!['scan','check','codex','draft','handoff'].includes(runner)) throw new Error('Unknown runner.')
-      const ai=runner==='codex'||runner==='draft'
-      if (ai && (!runtime || body.confirm!==true)) throw new Error('Confirm Codex usage before sending.')
-      const title=text(body.title,120)
-      const brief=text(body.brief || '',16000,runner==='scan'||runner==='check')
-      const key=text(body.requestId,80)
-      if(!/^[a-zA-Z0-9-]{8,80}$/.test(key)) throw new Error('Invalid request identity.')
-      const repeat=db.get('job:'+key)
-      if(repeat) return {id:Number(repeat)}
-      if(body.parent!=null){
-        if(!Number.isSafeInteger(body.parent))throw new Error('Choose an existing mission.')
-        const previous=db.find(body.parent)
-        if(previous.project!==p.id)throw new Error('Follow-ups stay in their project.')
-        if(active(previous)||previous.status==='decision')throw new Error('Resolve the previous mission first.')
-      }
-      if(db.activeCount()>=12 && runner!=='handoff')throw new Error('Queue full. Finish a run first.')
-      const input={title,brief,runner,parent:body.parent || null}
-      if(ai||runner==='check')input.checks=validateChecks(body.checks)
-      if(ai)input.memory=body.memory===true
-      if(body.restore){
-        if(runner!=='draft'||!input.parent||!db.find(input.parent).hasPatch)throw new Error('No prior draft to restore.')
-        input.restore=true
-      }
-      if(runner==='handoff') {
-        input.summary=brief
-        input.brief=''
-        input.status='complete'
-        if(body.question){
-          if(!Array.isArray(body.options) || body.options.length<2 || body.options.length>4) throw new Error('Give two to four choices.')
-          const options=body.options.map(s=>text(s,180))
-          if(new Set(options).size!==options.length) throw new Error('Choices must be distinct.')
-          input.decision={question:text(body.question,400),options}
-          input.status='decision'
-        }
-        if(body.evidence) input.evidence=[{label:'Attached evidence',text:text(body.evidence,10000)}]
-      }
-      const id=db.tx(()=>{
-        const id=db.create(p.id,input)
-        db.log(id,runner==='handoff'?'Handoff received':'Added to queue',input.parent?'Follow-up to '+keyOf(input.parent):'')
-        db.set('job:'+key,''+id)
-        return id
-      })
-      if (runner!=='handoff') setImmediate(pool.pump)
-      return {id}
+    if(path==='/api/missions'||path==='/api/context'){
+      projectPath(db.project(body.project).path,parent)
+      const preview=path==='/api/context'
+      const result=enqueue(db,installed,body,text,preview)
+      if(!preview&&body.runner!=='handoff')setImmediate(pool.pump)
+      return result
     }
     const match=path.match(/^\/api\/missions\/(\d+)\/(decision|note|read|archive|stop|eval)$/)
     if(!match) throw new Error('Unknown action.')
@@ -213,8 +183,8 @@ export async function serve({port=4317,home=root,parent=dirname(home),data=join(
         }
         if (path==='/api/state') {
           if (url.searchParams.get('since')===String(db.revision) && req.headers['x-orbit-token']===token) return json(200,{same:true})
-          return json(200,{app:'Salience',release,token,workers:pool.limit(),automations:rules(db),revision:db.revision,version:runtime?.version || null,login:runtime?.login||'Unconfirmed',
-            runner:db.get('runner') || (runtime?'codex':'scan'),projects:watches(db),missions:db.list(),events:db.activity()})
+          return json(200,{app:'Salience',release,token,workers:pool.limit(),automations:rules(db),revision:db.revision,agents:info(),version:installed.codex?.version||null,login:installed.codex?.login||'Unconfirmed',
+            runner:available(db.get('runner'))||db.get('runner')==='scan'?db.get('runner'):Object.keys(installed).find(available)||'scan',projects:watches(db),missions:db.list(),events:db.activity()})
         }
         const match=path.match(/^\/api\/missions\/(\d+)(\/export|\/patch)?$/)
         if (match) {
@@ -241,6 +211,16 @@ export async function serve({port=4317,home=root,parent=dirname(home),data=join(
         let payload=''
         req.setEncoding('utf8')
         for await (const chunk of req) {payload+=chunk; if(payload.length>64000) return json(413,{error:'Message too large.'})}
+        if(path==='/api/providers'){
+          if(!refreshing)refreshing=detectProviders().then(fresh=>{
+            if(closing)return
+            Object.assign(installed,fresh)
+            db.revision++
+            trigger()
+          }).finally(()=>{refreshing=null})
+          await refreshing
+          return json(200,{ok:true})
+        }
         if(path==='/api/shutdown') {
           if (db.activeCount()) throw new Error('Stop the active or queued missions first.')
           json(200,{ok:true})

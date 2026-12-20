@@ -11,7 +11,7 @@ import { fixture, client, until } from './helpers.mjs'
 
 const local={project:1,name:'Integrity',runner:'check',every:15,budget:3,requestId:'scheduled-check'}
 const model={...local,runner:'codex',brief:'Look for failures',confirm:true}
-const runtime={login:'ChatGPT'}
+const runtime={codex:{login:'ChatGPT'}}
 const passed={status:'complete',verification:[{label:'Readable',state:'pass'}]}
 function ledger(t,home='local'){
   const db=new Ledger(':memory:')
@@ -128,21 +128,74 @@ test('paid rules require confirmed mode on creation and resume, and pause on log
   const db=ledger(t)
   assert.throws(()=>configure(db,{...model,budget:11},runtime),/budget/)
   assert.throws(()=>configure(db,{...model,confirm:false},runtime),/confirm/)
-  assert.throws(()=>configure(db,model,{login:'Signed out'}),/Sign in/)
+  assert.throws(()=>configure(db,model,{codex:{login:'Signed out'}}),/Sign in/)
   const {id}=configure(db,model,runtime,0)
   assert.equal(dispatch(db,{now:interval}),0)
   assert.equal(rules(db)[0].enabled,false)
   assert.throws(()=>configure(db,{id,action:'enable'},runtime),/confirm/)
   configure(db,{id,action:'enable',confirm:true},runtime,interval)
   assert.equal(dispatch(db,{runtime,now:2*interval}),1)
-  assert.equal(db.find(db.nextQueued().id).login,runtime.login)
-  const changed={login:'API key'}
+  assert.equal(db.find(db.nextQueued().id).login,runtime.codex.login)
+  const changed={codex:{login:'API key'}}
   assert.equal(dispatch(db,{runtime:changed,now:3*interval}),0)
   assert.equal(db.activeCount(),0)
   assert.equal(rules(db)[0].remaining,3)
   configure(db,{id,action:'enable',confirm:true},changed,3*interval)
   assert.equal(dispatch(db,{runtime:changed,now:4*interval}),1)
   assert.equal(db.find(db.nextQueued().id).login,'API key')
+})
+
+test('scheduled reviews bind each run to its provider even when sign-in modes match',t=>{
+  const db=ledger(t)
+  const both={codex:{login:'API key'},claude:{login:'API key',cmd:'private-path'}}
+  const claude={...model,runner:'claude'}
+  for(const runner of ['draft','claude-draft','antigravity-draft','compare','__proto__',['claude']]){
+    assert.throws(()=>configure(db,{...model,runner},both),/Choose/)
+  }
+  assert.throws(()=>configure(db,claude,runtime),/Claude Code/)
+  assert.throws(()=>configure(db,{...claude,confirm:false},both),/confirm/)
+  assert.throws(()=>configure(db,{...claude,budget:11},both),/budget/)
+  const {id}=configure(db,claude,both,0)
+  assert.equal(dispatch(db,{runtime:both,now:interval}),1)
+  const first=db.find(db.nextQueued().id)
+  assert.equal(first.runner,'claude')
+  assert.equal(scheduled(first,db),true)
+  assert.equal(scheduled({...first,runner:'codex'},db),false)
+  assert.doesNotMatch(JSON.stringify([rules(db),first]),/private-path/)
+  const changed={...both,claude:{login:'Claude.ai'}}
+  dispatch(db,{runtime:changed,now:interval})
+  assert.equal(scheduled(first,db),false)
+  assert.equal(db.find(first.id).status,'stopped')
+  assert.throws(()=>configure(db,{id,action:'enable'},changed),/confirm/)
+  configure(db,{id,action:'enable',confirm:true},changed,interval)
+  assert.equal(dispatch(db,{runtime:changed,now:2*interval}),1)
+  assert.equal(db.find(db.nextQueued().id).login,'Claude.ai')
+})
+
+test('Gemini schedules pin the approved model and cancel a queued final slot if it changes',t=>{
+  const db=ledger(t)
+  const agy={...model,runner:'antigravity',budget:1}
+  const google={cmd:'private-path',login:'Google account',model:'gemini-3.6-flash-medium'}
+  const providers={...runtime,antigravity:google}
+  for(const account of [null,{login:google.login},{...google,login:'Unconfirmed'}]){
+    assert.throws(()=>configure(db,agy,{...runtime,antigravity:account}),/Antigravity/)
+  }
+  const {id}=configure(db,agy,providers,0)
+  assert.equal(dispatch(db,{runtime:providers,now:interval}),1)
+  const first=db.find(db.nextQueued().id)
+  assert.equal(first.runner,'antigravity')
+  assert.equal(first.model,google.model)
+  assert.doesNotMatch(JSON.stringify([rules(db),first]),/private-path/)
+  assert.equal(scheduled(first,db),true)
+  const changed={antigravity:{...google,model:'gemini-3.8-flash-medium'}}
+  assert.equal(scheduled({...first,model:changed.antigravity.model},db),false)
+  dispatch(db,{runtime:changed,now:interval})
+  assert.equal(db.find(first.id).status,'stopped')
+  assert.equal(rules(db)[0].remaining,1)
+  assert.equal(scheduled(first,db),false)
+  configure(db,{id,action:'enable',confirm:true},changed,interval)
+  assert.equal(dispatch(db,{runtime:changed,now:2*interval}),1)
+  assert.equal(db.find(db.nextQueued().id).model,changed.antigravity.model)
 })
 
 test('source watch emits committed snapshots and coalesces queued and running changes per project',async t=>{

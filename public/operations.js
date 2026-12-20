@@ -1,3 +1,4 @@
+import {agentOptions} from './spaces.js'
 import {icon} from './icons.js'
 
 const frequencies=new Map([[15,'Every 15 minutes'],[60,'Hourly'],[360,'Every 6 hours'],[1440,'Daily'],[0,'On source change']])
@@ -45,7 +46,7 @@ export function operations({state,project,dialog,api,sync,esc,stamp,key,open,mod
    dialog('Automations',`${projects(p)}
      <div class="setting"><span>${rules.filter(r=>r.enabled).length} enabled</span>${button('add-rule',p,icon('plus',15)+'New automation','primary')}</div>
      <div class="entries">${rules.map(r=>`<article><div class="setting"><b>${esc(r.name)}</b><span class="${r.enabled?'complete':''}">${r.enabled?'Enabled':'Paused'}</span></div>
-       <p>${frequencies.get(r.every)} · ${r.runner==='check'?'Local checks':'Codex · '+esc(r.login)} · ${r.remaining} left</p>
+       <p>${frequencies.get(r.every)} · ${r.runner==='check'?'Local checks':esc(state().agents[r.runner]?.name)+' · '+esc(r.model||r.login)} · ${r.remaining} left</p>
        <p>${r.reason||(!r.every?(r.pending?'Change waiting':'Waiting for a changed scan'):'Next due '+stamp(r.next))}</p>
        <details><summary>Instructions and checks</summary><p>${esc([r.brief,...r.checks.map(c=>[c.path,c.op,c.value].filter(Boolean).join(' · '))].join('\n'))}</p></details>
        <div class="row-actions">${r.last?button('related',r.last,'Last run · '+key(r.last)):''}
@@ -57,18 +58,20 @@ export function operations({state,project,dialog,api,sync,esc,stamp,key,open,mod
  function createRule(p){
    dialog('New automation',`${projects(p)}
      <label>Name<input name="title" placeholder="Morning integrity check" required maxlength="100"></label>
-     <label>Run<select name="runner"><option value="check">Local integrity checks</option><option value="codex" ${state().version?'':'disabled'}>Codex review · read-only</option></select></label>
+     <label>Run<select name="runner"><option value="check">Local integrity checks</option>${agentOptions(state().agents,null,null,true)}</select></label>
      <div class="pair"><label>Trigger<select name="every">${[...frequencies].map(([n,l])=>`<option value="${n}">${l}</option>`).join('')}</select></label>
      <label>Run limit<input type="number" name="budget" min="1" max="100" value="1" required></label></div>
      <p class="hint" id="trigger-help"></p>
      <label hidden>Assignment<textarea name="brief" rows="3" maxlength="4000"></textarea></label>
      ${criteria()}
-     <label hidden class="confirm"><input type="checkbox" name="confirm"><span>Allow up to <strong id="allowance"></strong> scheduled Codex runs with ${esc(state().login)}. Project content may go to the model.</span></label>
+     <label hidden class="confirm"><input type="checkbox" name="confirm"><span>Allow up to <strong id="allowance"></strong> scheduled reviews with <strong id="scheduled-agent"></strong>. Project content may go to the model.</span></label>
      ${actions('Enable automation')}`,'rule')
    const f=modal.querySelector('form'),{runner,brief,budget,confirm,every}=f.elements
    f.dataset.key=crypto.randomUUID()
    const update=()=>{
-     const ai=runner.value==='codex'
+     const ai=runner.value!=='check'
+     const a=state().agents[runner.value]
+     f.querySelector('#scheduled-agent').textContent=a?a.name+' · '+(a.model||a.login):''
      for(const field of [brief,confirm]){
        field.required=ai
        field.parentElement.hidden=!ai
@@ -91,7 +94,7 @@ export function operations({state,project,dialog,api,sync,esc,stamp,key,open,mod
       return dialog('Save a fact',`${projects(Number(form.elements.project.value))}
         <label>Title<input required name="title" maxlength="120" placeholder="Where to find the full dataset"></label>
         <label>Fact<textarea required name="body" rows="5" maxlength="4000"></textarea></label>
-        <p class="hint">Facts can be shared with Codex when you enable memory. Keep credentials out.</p>${actions('Save fact')}`,'fact')
+        <p class="hint">Facts can be shared with a selected agent when you enable memory. Keep credentials out.</p>${actions('Save fact')}`,'fact')
     case 'forget':
       if(!window.confirm('Remove this fact from future searches? Previous reports stay as recorded.'))return
       await api('memory',{action:'forget',id:Number(id),project:Number(form.elements.project.value)})
@@ -104,8 +107,8 @@ export function operations({state,project,dialog,api,sync,esc,stamp,key,open,mod
       const rule=state().automations.find(r=>r.id===id)
       if(!rule)throw new Error('Reopen automations to see the latest list.')
       if(action==='remove'&&!window.confirm('Remove this automation? Queued work will stop. Active runs can finish.'))return
-      const paid=action==='enable'&&rule.runner==='codex'
-      if(paid&&!window.confirm('Allow up to '+rule.remaining+' more Codex reviews with '+state().login+'?'))return
+      const paid=action==='enable'&&rule.runner!=='check'
+      if(paid&&!window.confirm('Allow up to '+rule.remaining+' more reviews with '+state().agents[rule.runner].name+' · '+(state().agents[rule.runner].model||state().agents[rule.runner].login)+'?'))return
       await api('automations',{id,action,confirm:paid})
       await sync(true)
       return automations(rule.project)

@@ -2,7 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
-import { briefFor, runCodex } from '../lib/codex.mjs'
+import { runCodex } from '../lib/codex.mjs'
+import { briefFor } from '../lib/reports.mjs'
 
 const item=(type,fields)=>({type:'item.completed',item:{type,...fields}})
 const message=text=>item('agent_message',{text})

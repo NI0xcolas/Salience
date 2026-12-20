@@ -207,7 +207,7 @@ dialog form{padding:25px;display:flex;flex-direction:column;gap:17px}
 .dialog-header h2{font-size:20px;letter-spacing:-.45px}
 dialog label{display:flex;flex-direction:column;gap:7px;font-size:13px;color:var(--soft);font-weight:500}
 dialog input,dialog textarea,dialog select{font-size:14px;color:var(--ink);font-weight:400;width:100%}
-#codex-fields{display:grid;gap:15px}
+#agent-fields{display:grid;gap:15px}
 .hint,#form-error{font-size:13px;line-height:1.6}
 .hint{color:var(--dim)}
 .confirm{flex-direction:row;align-items:center;gap:9px;cursor:pointer}
@@ -380,3 +380,39 @@ dialog a.primary{display:inline-flex;gap:8px;align-items:center;text-decoration:
 }
 
 .paging{display:flex;align-items:center;justify-content:space-between;padding:14px 22px;color:var(--dim);font-size:13px;font-variant-numeric:tabular-nums}
+
+/* Agents and shared spaces */
+#agents,#consent{display:grid;gap:12px}
+#agents:has([hidden]){grid-template-columns:1fr}
+#agents label,.answer-column,.response,.connection,.space-link{min-width:0}
+#agents select,.answer-column select{min-width:0;text-overflow:ellipsis}
+#availability .textbtn{font-size:inherit}
+.connection{display:grid;gap:5px;border-bottom:1px solid var(--line);padding:12px 0}
+.connection code,.shared-preview pre{font:12px/1.6 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+.connection code{user-select:all}
+.shared-preview{max-height:200px;overflow:auto;margin-top:10px;padding:12px 14px;background:var(--main);border:1px solid var(--line);border-radius:8px;font-size:13px}
+.shared-preview p,.response p,.response li,.assignment{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6}
+.shared-preview section+section{border-top:1px solid var(--line);padding-top:10px;margin-top:10px}
+.space-link{display:grid;justify-content:start;text-align:left;gap:6px;padding:13px;background:var(--main);border:1px solid var(--line);border-radius:9px}
+.space-link span,.response small{font-size:12px;color:var(--dim)}
+.space-link:hover{border-color:var(--accent)}
+dialog:has(#compare){width:min(1020px,94vw)}
+#compare .dialog-header h2{overflow-wrap:anywhere}
+.answers{display:grid;gap:16px}
+.answers.paired{grid-template-columns:repeat(2,minmax(0,1fr))}
+.answer-column{display:flex;flex-direction:column;gap:12px}
+.response{flex:1;display:flex;flex-direction:column;gap:10px;padding:18px;border:1px solid var(--line);background:var(--main);border-radius:10px;font-size:14px}
+.response .setting b{font-size:17px;letter-spacing:-.4px}
+.response .row-actions{margin-top:auto;padding-top:10px}
+.response details{font-size:13px}
+.response ul{padding:0 0 0 16px}
+.response .v-pass{color:var(--positive)}
+.response .v-fail{color:var(--red)}
+.response .v-review{color:var(--accent)}
+.space-strip,.space-strip+.working{margin-top:18px}
+@media(max-width:700px){.answers.paired{grid-template-columns:minmax(0,1fr)}.segmented{flex-wrap:wrap}}
+
+.response code{font: .92em/1.5 var(--mono);padding:1px 3px;background:var(--subtle);border-radius:3px}
+.response li+li{margin-top:8px}
+.response details[open] summary{margin-bottom:8px}
+.space-strip{background:var(--tint);border:1px solid var(--tint-line)}
