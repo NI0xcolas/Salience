@@ -2,7 +2,6 @@ import {spaces,agentName,agentOptions,agentOf} from './spaces.js'
 import {operations} from './operations.js'
 import {icon} from './icons.js'
 import {insights,scopeSelect,evalSummary,guidance,setDismissed,askArgus,departmentEditor,saveDepartments} from './insights.js'
-import {drawFocus} from './focus.js'
 import {evalList,evalCard,reviewFields} from './evals.js'
 const $=id=>document.getElementById(id)
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
@@ -31,7 +30,7 @@ const day=stamp=>{
 }
 const stamp=t=>day(t)+' · '+time(t)
 const ico=(act,label,glyph,opts='')=>`<button type="button" class="ico" title="${esc(label)}" aria-label="${esc(label)}" data-do="${act}" ${opts}>${icon(glyph,17)}</button>`
-const status=(s,small=false)=>`<span class="state ${s}" aria-label="${labels[s]}" title="${labels[s]}">${icon(statusIcon(s),small?16:15)}${small?'':labels[s]}</span>`
+const status=(s,small=false)=>`<span class="state ${s}" ${small?'role="img" aria-label="'+labels[s]+'"':''} title="${labels[s]}">${icon(statusIcon(s),small?16:15)}${small?'':labels[s]}</span>`
 const brand=`<img src="/salience.svg" alt="">`
 const projectMark=icon('folder',16)
 const modal=$('modal')
@@ -57,22 +56,6 @@ function drawBoard(){
  }
 }
 
-// Preserve the original records and exported paths. Refresh only the launch copy.
-function display(m){
- if(m?.project!==1)return m
- if(m.id===3 && m.title==='Capture Orbit’s first source baseline'){
-   m.title='Review the first source baseline'
-   if(m.status==='decision')m.summary='This snapshot predates Salience. To start with the current files, choose Skip for now and then Scan again.\n\n'+m.summary
- }
- if((m.id===1 && m.runner==='research') || (m.id===2 && m.runner==='system')){
-   for(const field of ['summary','preview'])if(m[field])m[field]=m[field].replaceAll('Orbit','Salience')
-   if(m.preview && m.status==='complete')m.preview=m.id===2
-     ?'Startup checks for the database, local server and Codex CLI.'
-     :'Which parts of Tempo’s agent platform make sense for one person?'
-   if(m.id===1)for(const item of m.evidence||[])item.text=item.text.replaceAll('Orbit','Salience')
- }
- return m
-}
 function toast(message) {
   clearTimeout(toastTimer)
   $('toast').textContent=message
@@ -87,7 +70,19 @@ async function api(path,body){
   if(!res.ok)throw new Error(data.error||'Request failed.')
   return data
 }
+const narrow=matchMedia('(max-width:1120px)')
+function setRail(open,restore=false){
+ const shown=narrow.matches&&open
+ document.body.classList.toggle('show-rail',shown)
+ for(const id of ['queue','inspector','insights'])$(id).inert=shown
+ const trigger=document.querySelector('button[aria-controls="rail"]')
+ trigger?.setAttribute('aria-expanded',String(shown))
+ if(shown)($('rail').querySelector('button.selected')||$('rail').querySelector('button'))?.focus()
+ else if(restore)trigger?.focus()
+}
+narrow.addEventListener('change',()=>{if(!stopped)setRail(false)})
 function drawRail(){
+  const focus=$('rail').contains(document.activeElement)?document.activeElement:null
   const dark=root.dataset.theme==='dark'
   const need=state.missions.filter(m=>!m.archived && m.status==='decision').length
   $('rail').innerHTML=`<button class="brand" data-do="nav" data-id="inbox" aria-label="Salience home">${brand}<strong>Salience</strong></button>
@@ -100,15 +95,16 @@ function drawRail(){
   </nav>
   <div class="divider"></div>
   <div class="rail-title">Projects ${ico('connect','Connect a project','plus')}</div>
-  <nav class="projects" aria-label="Projects">${state.projects.map(p=>`<button data-do="project" data-id="${p.id}" class="${p.id===project?'selected':''}" title="${esc(p.path)}">${projectMark}<span>${esc(p.name)}</span></button>`).join('')}</nav>
+  <nav class="projects" aria-label="Projects">${state.projects.map(p=>`<button data-do="project" data-id="${p.id}" class="${p.id===project?'selected':''}" aria-pressed="${p.id===project}" title="${esc(p.path)}">${projectMark}<span>${esc(p.name)}</span></button>`).join('')}</nav>
   <div class="rail-bottom"><div class="prefs"><button data-do="settings" class="settings">${icon('gear',17)}Settings</button>${ico('theme',dark?'Use light theme':'Use dark theme',dark?'sun':'moon')}</div>
   <div class="identity"><span class="avatar">${icon('server',18)}</span><span><b>Local workspace</b><small><i class="light ${online?'':'away'}"></i>${online?state.missions.filter(m=>m.status==='running').length+' / '+state.workers+' workers busy':'Offline'}</small></span></div></div>`
+  if(focus)Array.from($('rail').querySelectorAll('button')).find(b=>b.dataset.do===focus.dataset.do&&b.dataset.id===focus.dataset.id)?.focus({preventScroll:true})
 }
 function title(){return project&&!scoped(mode)?proj(project).name:navs[mode][0]}
 function drawListHead(){
  const tabs=mode==='evals'?[['all','All'],['review','Review'],['pending','Pending'],['pass','Passed'],['fail','Failed']]:
    [['all','All'],['decision','Needs you'],['running','Active']]
- const nav=`<div class="headrow"><button class="ico mobile" data-do="rail" aria-label="Navigation" title="Open navigation">${icon('menu',20)}</button><span class="mobile logo">${brand}</span><h1>${esc(title())}</h1>
+ const nav=`<div class="headrow"><button class="ico mobile" data-do="rail" aria-label="Open navigation" aria-controls="rail" aria-expanded="false" title="Open navigation">${icon('menu',20)}</button><span class="mobile logo">${brand}</span><h1>${esc(title())}</h1>
    <button class="ico mobile" data-do="new" aria-label="New run">${icon('plus')}</button>${ico('search',searching?'Close search':'Search runs (Ctrl K)',searching?'close':'search')}</div>`
  $('list-head').innerHTML=nav+(mode==='evals'?scopeSelect(state,project,esc)+'<div id="eval-summary"></div>':'')+(searching?`<input id="query" autocomplete="off" aria-label="Search" placeholder="Search titles and summaries" value="${esc(query)}">`:'')+
  (['activity','archive'].includes(mode)?'':`<div class="filters ${mode==='evals'?'eval-filters':''}">${tabs.map(([id,label])=>`<button class="${filter===id?'chosen':''}" aria-pressed="${filter===id}" data-do="filter" data-id="${id}">${label}</button>`).join('')}</div>`)
@@ -215,15 +211,12 @@ function drawDetail(replace=false){
  const m=detail, old=$('detail').scrollTop
  const tabs=[['overview','Overview'],['evidence','Evidence'],['eval','Eval'],['history','Timeline']]
  $('detail').innerHTML=`<div class="inside ${replace?'enter':''}">
-   <div class="mast">
-    <div class="mastinfo"><h2>${esc(m.title)}</h2>
-    <div class="meta">${status(m.status)}<i></i>${runnerName(m)}<i></i><time>${stamp(m.created)}</time>${m.archived?'<span>Archived</span>':''}</div></div>
-    <canvas id="focus" width="900" height="600" aria-hidden="true"></canvas>
-   </div>
+   <header class="mast"><h2>${esc(m.title)}</h2>
+    <div class="meta">${status(m.status)}<i></i>${runnerName(m)}<i></i><time>${stamp(m.created)}</time>${m.archived?'<span>Archived</span>':''}</div>
+   </header>
    <div class="tabs" role="group" aria-label="Run views">${tabs.map(([id,name])=>`<button class="${id===tab?'chosen':''}" aria-pressed="${id===tab}" data-do="tab" data-id="${id}">${name} ${id==='evidence'?`<span>${m.evidence.length}</span>`:id==='eval'?`<i class="eval-dot v-${m.evaluation.summary.verdict}"></i>`:''}</button>`).join('')}</div>
    <div id="content">${content(m)}</div>
  </div>`
- drawFocus($('focus'),m.runner)
  $('detail').scrollTop=replace?0:old
  if ($('notes').dataset.id!==String(m.id)||!$('note')){
   $('notes').dataset.id=m.id
@@ -241,14 +234,23 @@ async function openDetail(id,focus=true,read=true){
  if(focus && id) document.body.classList.add('reading')
  if(!id)document.body.classList.remove('reading')
  drawList(true)
- const m=id?display(await api('missions/'+id)):null
+ const m=id?await api('missions/'+id):null
  if (n!==detailRequest) return
+ // A run can finish between the list request and the detail request.
+ const row=m&&state.missions.find(entry=>entry.id===m.id)
+ if(row&&(row.status!==m.status||row.updated!==m.updated||row.evaluation.verdict!==m.evaluation.summary.verdict)){
+   Object.assign(row,{status:m.status,updated:m.updated,started:m.started,finished:m.finished,
+     elapsedMs:m.elapsedMs,archived:m.archived,evaluation:m.evaluation.summary,
+     preview:(m.decision?.question||m.summary||m.brief||'').slice(0,215)})
+   drawList(true)
+   drawRail()
+ }
  detail=m
  drawDetail(switching)
- if(focus || (switching && mode==='evals'))document.querySelector('.mission.on')?.scrollIntoView({block:'nearest'})
+ if(focus || (switching && mode==='evals'))$('list').querySelector('.on')?.scrollIntoView({block:'nearest'})
+ if(focus && m && matchMedia('(max-width:780px)').matches)$('tools').querySelector('.mobile-back')?.focus({preventScroll:true})
  if(read && m && !m.read) {
-   const entry=state.missions.find(e=>e.id===m.id)
-   if(entry) entry.read=true
+   if(row)row.read=true
    api('missions/'+id+'/read',{read:true}).catch(()=>{})
  }
 }
@@ -256,7 +258,8 @@ async function navigate(next='inbox',p=0,id){
  pageIndex=0
  if(next!==mode)range=0
  mode=next;project=p;filter='all';query='';searching=false
- document.body.classList.remove('show-rail','reading')
+ setRail(false)
+ document.body.classList.remove('reading')
  drawRail()
  document.title=title()+' · Salience'
  $('insights').hidden=!board(mode)
@@ -286,7 +289,6 @@ async function sync(force=false){
   if(!online){online=true;drawRail()}
   if(data.same)return
   const first=!state.token
-  data.missions.forEach(display)
   state=data
   shared.refresh()
   if(first){
@@ -436,7 +438,7 @@ async function setWorkers(limit){
 function settings(custom=state.workerMode==='custom'){
  dialog('Workspace settings',`
    <div class="setting"><b>Default runner</b><div class="segmented">
-   ${[...Object.keys(state.agents),'scan'].map(v=>`<button type="button" data-do="default" data-id="${v}" class="${state.runner===v?'on':''}" ${v!=='scan'&&!state.agents[v].ready?'disabled':''}>${agentName(v)||'Local'}</button>`).join('')}</div></div>
+   ${[...Object.keys(state.agents),'scan'].map(v=>`<button type="button" data-do="default" data-id="${v}" aria-pressed="${state.runner===v}" class="${state.runner===v?'on':''}" ${v!=='scan'&&!state.agents[v].ready?'disabled':''}>${agentName(v)||'Local'}</button>`).join('')}</div></div>
 
    <div class="setting"><b>Parallel workers · ${state.workers}</b><div class="segmented">
      <button type="button" data-do="workers" data-id="auto" class="${custom?'':'on'}" aria-pressed="${!custom}">Auto · ${state.autoWorkers}</button>
@@ -457,12 +459,12 @@ function settings(custom=state.workerMode==='custom'){
    ${state.projects.map(p=>`<div class="setting"><div><b>${esc(p.name)}</b><small>${!p.baseline?'Accept a source baseline first':p.watch?(p.lastCheck?'Last checked '+stamp(p.lastCheck):'Waiting for first check'):'Off'}</small></div>
    <button type="button" class="secondary" data-id="${p.id}" data-do="watch" ${!p.baseline?'disabled':''}>${p.watch?'Pause':'Enable'}</button></div>`).join('')}</div>
    <div class="setting"><b>Storage</b><span>SQLite · Local only</span></div>
-   <p class="hint">Runs, verdicts and decisions stay in the project’s .orbit folder. Export a run from the reading pane to save its evidence separately.</p>
+   <p class="hint">Salience stores runs, verdicts and decisions in the .orbit folder inside the Salience installation. Export a run from the reading pane to save its evidence separately.</p>
    <div class="setting"><b>Shortcuts</b><span><kbd>N</kbd> New &nbsp; <kbd>J</kbd> <kbd>K</kbd> Browse &nbsp; <kbd>Ctrl K</kbd> Search</span></div>
    <div class="form-actions"><button data-do="shutdown" type="button" class="secondary">${icon('power',15)}Stop server</button><button data-do="dismiss" type="button" class="primary">Done</button></div>`,'worker-settings')
 }
 function connect(){
- dialog('Connect a project',`<label>Local project folder<input name="path" placeholder="example" required maxlength="240" autocomplete="off"></label>
+ dialog('Connect a project',`<label>Local project folder<input name="path" placeholder="Folder name" required maxlength="240" autocomplete="off"></label>
  <p class="hint">Enter the name of a folder alongside Salience. Use a local folder without links. Connecting it saves its path and starts no work.</p>
  <div class="form-actions"><button type="button" data-do="dismiss" class="secondary">Cancel</button><button class="primary">Connect project</button></div>`,'connect-project')
 }
@@ -478,8 +480,11 @@ async function act(action,id){
    document.querySelector('[data-do=theme]').focus()
    return
  }
- case 'rail':document.body.classList.toggle('show-rail');return
- case 'back':document.body.classList.remove('reading');return
+ case 'rail':return setRail(!document.body.classList.contains('show-rail'),true)
+ case 'back':
+   document.body.classList.remove('reading')
+   $('list').querySelector('.on')?.focus()
+   return
  case 'nav':return navigate(id,scoped(id)?project:0)
  case 'project':return navigate(scoped(mode)?mode:'project',Number(id))
  case 'departments':
@@ -547,14 +552,14 @@ async function act(action,id){
    $('review-form').dataset.version=detail.review?.version||0
    return
  }
- case 'new':document.body.classList.remove('show-rail');return newMission()
+ case 'new':setRail(false);return newMission()
  case 'follow':return newMission(['check','draft'].includes(detail.runner)?detail.runner:'review',detail)
  case 'preview-share':return previewShare()
  case 'refresh-agents':
    modal.querySelector('[data-do="refresh-agents"]').textContent='Checking…'
    await api('providers',{});await sync(true);settings();return
  case 'space-mission':case 'space':case 'spaces':case 'pair':case 'handoff':case 'independent':case 'combine':
-   document.body.classList.remove('show-rail')
+   setRail(false)
    return shared.act(action,id)
  case 'workers':
    if(id==='auto')return setWorkers('auto')
@@ -571,9 +576,9 @@ async function act(action,id){
  case 'dismiss':return modal.close()
  case 'default':await api('default',{runner:id});await sync(true);settings();return
  case 'shutdown':
-   if(!window.confirm('Stop the local Salience server? Use Open Salience to start it again.'))return
+   if(!window.confirm('Stop the local Salience server? Reopen Salience to start it again.'))return
    await api('shutdown',{});stopped=true;modal.close()
-   $('workspace').innerHTML='<div class="empty shutdown">'+brand+'<b>Salience is offline</b><p>Run Open Salience to reconnect to your inbox.</p></div>'
+   $('workspace').innerHTML='<div class="empty shutdown">'+brand+'<b>Salience is offline</b><p>Reopen Salience to return to your inbox.</p></div>'
    return
  case 'open':
    if(!list.some(m=>m.id===Number(id)))return navigate('missions',0,Number(id))
@@ -684,10 +689,12 @@ document.addEventListener('submit',async e=>{
 document.addEventListener('keydown',e=>{
  if(modal.open||busy||stopped)return
  if(e.key==='Escape'){
-    if(searching)act('search')
-    else document.body.classList.remove('reading','show-rail')
+    if(document.body.classList.contains('show-rail'))setRail(false,true)
+    else if(searching)act('search')
+    else if(document.body.classList.contains('reading'))act('back')
     return
  }
+ if(document.body.classList.contains('show-rail'))return
  if(e.ctrlKey||e.metaKey){
    if(e.key.toLowerCase()==='k'){e.preventDefault();act('search')}
    return

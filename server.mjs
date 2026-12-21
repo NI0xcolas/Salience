@@ -16,7 +16,7 @@ import { watches, setWatch, checkWatches } from './lib/watch.mjs'
 
 const root = dirname(fileURLToPath(import.meta.url))
 const release=JSON.parse(readFileSync(join(root,'package.json'),'utf8')).version
-const staticFiles = new Map(['index.html','Geist-Variable.woff2','app.js','operations.js','spaces.js','style.css','salience.svg','icons.js','evals.js','focus.js','insights.js','insights.css','menus.css'].map(name=>
+const staticFiles = new Map(['index.html','Geist-Variable.woff2','app.js','operations.js','spaces.js','style.css','salience.svg','icons.js','evals.js','insights.js','insights.css','menus.css'].map(name=>
   [name==='index.html'?'/':'/'+name,[name,{'html':'text/html','css':'text/css','js':'text/javascript','svg':'image/svg+xml','woff2':'font/woff2'}[name.split('.').pop()]]]))
 const text = (value,max,optional=false) => {
   if (typeof value!=='string' || value.length>max || (!optional && !value.trim())) throw new Error('Check the required text and length.')
@@ -144,7 +144,7 @@ export async function serve({port=4317,home=root,parent=dirname(home),data=join(
         case 'note': db.log(id,'Operator note',text(body.note,5000));db.update(id,{read:true},false);break
         case 'read': db.update(id,{read:Boolean(body.read)},false);break
         case 'archive':
-          if (active(m) || m.status==='decision') throw new Error('Finish this mission before archiving it.')
+          if (active(m) || m.status==='decision') throw new Error('Finish this run before archiving it.')
           db.update(id,{archived:!m.archived,read:true},false)
           db.log(id,m.archived?'Restored to inbox':'Archived')
           break

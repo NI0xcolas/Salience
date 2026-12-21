@@ -25,7 +25,7 @@ export function operations({state,project,dialog,api,sync,esc,stamp,key,open,mod
     <div class="pair search-row"><input type="search" aria-label="Search memory" name="q" maxlength="500" value="${esc(q)}" placeholder="Search facts, reports and decisions"><button class="secondary">Search</button></div>
     <div class="setting"><span id="matches" aria-live="polite">Searching…</span>${button('remember','',icon('plus',15)+'Save a fact')}</div>
     <div class="entries" id="matches-list"></div>
-    <p class="hint">Only this project’s results appear. Private notes stay out of search. You choose when a mission can use memory.</p>`,'memory')
+    <p class="hint">Only this project’s results appear. Private notes stay out of search. You choose when a run can use memory.</p>`,'memory')
    const form=modal.querySelector('form')
    form.elements.project.onchange=()=>form.requestSubmit()
    form.elements.q.focus()
@@ -117,7 +117,7 @@ export function operations({state,project,dialog,api,sync,esc,stamp,key,open,mod
     case 'patch':{
       const href='/api/missions/'+Number(id)+'/patch'
       const res=await fetch(href)
-      if(!res.ok)throw new Error('Patch unavailable. Refresh the mission.')
+      if(!res.ok)throw new Error('Patch unavailable. Refresh the run.')
       return dialog('Draft · '+key(Number(id)),`<p class="hint">Review this diff before applying anything. A checkpoint can predate final checks.</p>
         <pre class="diff">${esc(await res.text())}</pre><div class="form-actions"><a href="${href}" class="primary" download>${icon('download',16)}Download patch</a></div>`)
     }

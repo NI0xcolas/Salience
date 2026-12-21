@@ -51,7 +51,7 @@ export function spaces({state,project,modal,dialog,api,key,esc,compose,fail}){
        ${missing?'<p class="hint">No file and line citation found. Check source access before relying on this answer.</p>':''}
        ${m.answer?`<p>Decision · ${esc(m.answer)}</p>`:''}
        ${cites?`<details><summary>Evidence (${m.evidence.length})</summary><ul>${cites}</ul></details>`:''}
-       <div class="row-actions">${line(m.id,'related','Open mission') }
+       <div class="row-actions">${line(m.id,'related','Open run') }
        ${m.hasPatch?line(m.id,'patch','View patch'):''}
        ${finished(m)?line(m.id,'handoff',m.hasPatch?'Continue draft':'Follow up'):''}</div>
     </article>`

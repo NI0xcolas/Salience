@@ -1,25 +1,25 @@
 # <img src="public/salience.svg" width="40" alt=""> Salience
 
-Compare **Codex**, **Claude Code**, and **Google Antigravity** in one local workspace. Ask two agents for independent reviews, pass a draft between them, and see which checks passed.
+Run checks on a local project, compare independent reviews from **Codex**, **Claude Code** and **Google Antigravity**, and decide which changes to accept. Start with local checks without signing in to a provider.
 
 [Download ZIP](https://github.com/NI0xcolas/Salience/archive/refs/heads/main.zip) · [Launch](#launch-salience) · [Try your first run](#check-your-first-project) · [Shared spaces](#shared-spaces) · [Features](#features) · [Eval cards](#read-an-eval-card) · [Guide](docs/guide.md)
 
-![Salience inbox showing two decisions waiting for review](docs/inbox.png)
+![Argus showing pending decisions and verification results in a local Salience workspace](docs/argus.png)
 
 ## What’s new in 0.6
 
-- **Argus** groups decisions and missing evidence. Ask about a result, let Argus check it, or dismiss it until the evidence changes. Only an operator can approve a result.
-- **Team** shows who owns each run and which assignments need attention.
+- **Argus** brings open decisions, failed runs and missing evidence together. **Handle** reads the latest record and suggests a next step. **Ask Argus** answers guided questions from local records. Neither starts an agent or approves work.
+- **Team** lets you name departments and compare their recorded outcomes and median run times. Grouping a runner leaves its permissions unchanged.
 - **Performance** shows recorded durations, slow work and coverage. Older runs without timing stay out of duration calculations.
 - **Evals** lets you inspect recorded checks separately from your verdict. Changes to the supporting evidence can invalidate a previous review.
 
 ## Launch Salience
 
-Install [Node.js 24 or newer](https://nodejs.org/en/download). Your first run is local. You don’t need an AI account or an API key.
+Install [Node.js 24 or newer](https://nodejs.org/en/download). On first launch, Salience checks its own folder and asks you to choose a default runner. Your work stays in a local database inside the Salience folder.
 
 **On Windows**
 
-1. [Download the ZIP](https://github.com/NI0xcolas/Salience/archive/refs/heads/main.zip) and choose **Extract All**. Use a local folder outside OneDrive.
+1. [Download the ZIP](https://github.com/NI0xcolas/Salience/archive/refs/heads/main.zip) and choose **Extract All**. Put the Salience folder beside the project folders you want to connect, outside OneDrive.
 2. Keep the extracted folder in a permanent location. Double-click **Install Salience.cmd** once. Windows builds a small launcher locally and creates a Start menu shortcut for your account.
 3. Next time, press the Windows key, type **Salience** and press Enter. The launcher starts the local server if needed and opens the browser. It does not start automatically at sign-in.
 
@@ -63,8 +63,6 @@ To compare two runs, choose **Overview → Run checks again → Run checks**. Ke
 3. Compare the reports and evidence side by side. Check **Same source** and the individual verdicts. Select **Open run → Eval** for the full card.
 4. Choose **Follow up** under one answer or **Ask about both**. Pick the next agent, preview the shared context, then confirm the new run.
 
-![Codex and Google Antigravity independently reviewing the same discount calculation](docs/shared-space.png)
-
 Already have a draft? Choose **Continue draft**, select another agent, and check **Restore the saved patch**. Salience checks the original files before restoring the patch into a new copy. [See the handoff guide](docs/guide.md#review-a-patch-or-resume-a-draft).
 
 ## Features
@@ -95,9 +93,9 @@ Open **Eval** inside a run for each check, its result, and supporting evidence. 
 | Failed | Read the reason under the failed check. Fix the issue and repeat the run. |
 | Passed | Read what the card covered before relying on the result. |
 
-Agent reports, drafts, research briefs, and handoffs need evidence and a human verdict to pass. A failed required check blocks a passing verdict. Answering a question records your decision. It does not launch another run.
+Agent reports, drafts and handoffs need evidence and a human verdict to pass. A failed required check blocks a passing verdict. Answering a question records your decision. It does not launch another run.
 
-![Two matching integrity checks in Evals, with the four checks and both runs visible](docs/eval-card.png)
+![Salience eval card for a local integrity check](docs/eval-card.png)
 
 ## Connect your own project
 
@@ -123,7 +121,7 @@ Each run can send project content to the selected provider and use its allowance
 | Symptom | Try this |
 | --- | --- |
 | `node` is missing or the launcher closes | Run `node --version` in a new terminal. Install Node.js 24 or newer, then reopen the launcher. |
-| The browser can’t connect | Keep the server terminal open and use [127.0.0.1:4317](http://127.0.0.1:4317/). Check its output for startup errors. |
+| The browser can’t connect | Reopen Salience from Start, then try [127.0.0.1:4317](http://127.0.0.1:4317/). For startup diagnostics, run `npm start` from the Salience folder. |
 | An agent is missing or signed out | Local checks still work. Open **Settings → Agents**, sign in with the listed command, then select **Refresh connections**. Restart Salience if you changed your PATH. |
 | The wrong files were scanned | Check the selected project and **Evidence**. **Local inspector** compares files against a baseline. Choose **Integrity check** for file rules. |
 

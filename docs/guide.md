@@ -8,6 +8,8 @@ Start with **Argus** to see which decisions need attention. Choose **Handle** fo
 
 In **Team → Edit departments**, choose your own department names. Labels are stored in this browser across projects. The bars count eval outcomes and the median uses only measured durations. Use the project filter to narrow **Team**, **Performance**, **Evals** and **Argus** to one folder. A runner’s previous assignments describe its recorded work. Opening a report does not give another worker the assignment. Timings describe the runs captured by this workspace. Overlapping durations can add up to more than wall time.
 
+![First launch with the local inspector available and no provider connected](inbox.png)
+
 ## Connect agents
 
 Local checks work without any agent. Install the native command-line tool for each provider you want to use, sign in from your terminal, then choose **Settings → Refresh connections**. Restart Salience if your terminal PATH changed. A desktop editor alone does not supply the required CLI.

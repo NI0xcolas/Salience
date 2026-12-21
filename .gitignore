@@ -1,4 +1,4 @@
-# Local workspace, database sidecars and exported mission records
+# Local workspace, database sidecars and exported run records
 .orbit/
 .salienceignore
 *.sqlite

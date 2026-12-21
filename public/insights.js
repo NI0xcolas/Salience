@@ -270,7 +270,7 @@ function highlights(rows,open,esc){
  const decisions=open.filter(m=>m.status==='decision')
  const gaps=open.filter(m=>m.evaluation.alerts?.length)
  const cards=[
-   ['failed','Open failures',failures.length,failures[0]?.title||'No failed or interrupted items','fail'],
+   ['failed','Open failures',failures.length,failures[0]?.title||'No open failures','fail'],
    ['decision','Decisions',decisions.length,decisions[0]?.title||'No decisions waiting','decision'],
    ['shield','Flagged gaps',gaps.length,gaps[0]?.evaluation.alerts[0]||'No flagged gaps','gap'],
    ['pending','Median worker time',median(times),longest?`${times.length} timed · Longest ${duration(longest.elapsedMs)}`:'No timed runs',longest?.id]
@@ -291,7 +291,7 @@ function argus(rows,{state,project,esc,stamp},open){
    ['Needs attention',open.length,tally(open,m=>m.evaluation.verdict==='review')+' awaiting review'],
    ['In progress',tally(rows,m=>m.status==='running'),tally(rows,m=>m.status==='queued')+' queued'],
    ['Source watch',tally(projects,p=>p.watch)+' / '+projects.length,tally(projects,p=>!p.baseline)+' missing a baseline'],
-   ['Automations',tally(rules,r=>r.enabled)+' / '+rules.length,'Enabled']
+   ['Automations',rules.length?tally(rules,r=>r.enabled)+' / '+rules.length:'0',rules.length?'Enabled':'None configured']
  ])+highlights(rows,open,esc)+`<div class="section-title"><h2>Project coverage</h2><button class="textbtn" data-do="settings">Source settings ${icon('arrow',15)}</button></div>
  <div class="coverage">${projects.map(p=>`<div>${icon('folder',16)}<b>${esc(p.name)}</b>
    <span>${p.baseline?'Baseline saved':'No baseline'}</span>
@@ -309,7 +309,7 @@ export function insights(mode,ctx){
  const rows=all.filter(m=>supervisor?!m.archived:worker(m)&&(!range||m.created>=since))
  const scope=scopeSelect(state,project,esc)
  const period=mode==='performance'?`<select id="range" aria-label="Run creation date">${[[0,'All time'],[7,'Last 7 days'],[30,'Last 30 days']].map(([n,label])=>`<option value="${n}" ${range===n?'selected':''}>${label}</option>`).join('')}</select>`:''
- const intro=members?'Select a department or runner to see its assignments and eval outcomes.':supervisor?'Supervisor overview of open decisions and evaluation gaps. Handle checks the latest result and suggests a next step.':'Compare recorded outcomes and elapsed time across assignments.'
+ const intro=members?'Select a department or runner to see its assignments and eval outcomes.':supervisor?'Review decisions and missing evidence. Choose Handle for a recommendation.':'Compare recorded outcomes and elapsed time across assignments.'
  const ordered=supervisor?attention(rows):
    rows.slice().sort((a,b)=>Number(active(b))-Number(active(a))||b.created-a.created||b.id-a.id)
  const match=m=>{
@@ -329,9 +329,9 @@ export function insights(mode,ctx){
  const record=m=>{
    const e=m.evaluation
    const controls=restoring?
-     `<button class="secondary" data-do="argus-restore" data-id="${m.id}">${icon('restore',14)}Restore</button>`:
-     `<button class="secondary" data-do="argus-handle" data-id="${m.id}">${icon('eye',15)}Handle</button>
-      <button class="textbtn" data-do="argus-dismiss" data-id="${m.id}" title="Hide in this browser until the result changes">Dismiss</button>`
+     `<button class="secondary" data-do="argus-restore" data-id="${m.id}" aria-label="Restore ${key(m.id)}">${icon('restore',14)}Restore</button>`:
+     `<button class="secondary" data-do="argus-handle" data-id="${m.id}" aria-label="Handle ${key(m.id)}">${icon('eye',15)}Handle</button>
+      <button class="textbtn" data-do="argus-dismiss" data-id="${m.id}" aria-label="Dismiss ${key(m.id)}" title="Hide in this browser until the result changes">Dismiss</button>`
    return `<div class="record${supervisor?' flagged':''}">
     <button class="jump" data-do="inspect" data-id="${m.id}">
       <small>${key(m.id)} · ${esc(proj(m.project).name)} · ${esc(role(m))}${m.archived?' · Archived':''}</small>
@@ -339,14 +339,14 @@ export function insights(mode,ctx){
       ${supervisor?`<small class="advice">${esc([...(e.alerts||[]),action(m)].join(' · '))}</small>`:''}
     </button>
     <span>${status(m.status)}<small>${supervisor?stamp(m.updated):mode==='performance'?duration(m.elapsedMs):stamp(m.created)}</small></span>
-    <button class="outcome" data-do="inspect-eval" data-id="${m.id}" aria-label="Open eval for ${key(m.id)}">
+    <button class="outcome" data-do="inspect-eval" data-id="${m.id}" aria-label="Open eval for ${key(m.id)}, ${verdicts[e.verdict]}, ${e.passed} of ${e.total} checks passed">
       <span class="v-${e.verdict}">${verdicts[e.verdict]}</span><small>${e.passed}/${e.total} checks</small>${icon('arrow',15)}
     </button>
     ${supervisor?`<div class="triage-actions">${controls}</div>`:''}
    </div>`
  }
  return `<div class="board">
- <header><div class="headrow"><button class="ico mobile" data-do="rail" aria-label="Navigation">${icon('menu',20)}</button><span class="mobile logo">${brand}</span><h1 id="insight-title">${title}</h1>
+ <header><div class="headrow"><button class="ico mobile" data-do="rail" aria-label="Open navigation" aria-controls="rail" aria-expanded="false">${icon('menu',20)}</button><span class="mobile logo">${brand}</span><h1 id="insight-title">${title}</h1>
  <button class="ico mobile" data-do="new" aria-label="New run">${icon('plus')}</button></div>
  <div class="scope">${period}${scope}${supervisor?`<button class="primary ask-argus" data-do="argus-ask" aria-haspopup="dialog" aria-controls="modal">${icon('chat',16)}Ask Argus</button>`:''}</div></header>
  <p class="intro-copy">${intro}</p>

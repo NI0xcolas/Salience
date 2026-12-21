@@ -30,19 +30,21 @@ test('API requires same-origin and token, blocks costs without confirmation and 
   assert.equal((await fetch(app.origin+'/api/state',{headers:{Origin:'https://other.invalid'}})).status,403)
   assert.equal((await fetch(app.origin+'/api/shutdown',{method:'POST'})).status,403)
   assert.equal((await fetch(app.origin+'/.orbit/orbit.sqlite')).status,404)
-  assert.equal(state.missions.length,4)
+  assert.equal(state.missions.length,3)
+  const setup=state.missions.find(m=>m.runner==='system'&&m.status==='decision').id
   await send('projects',{path:'..'},400)
   await send('missions',{project:1,runner:'codex',brief:'review',title:'Check'},400)
   await send('watch',{project:1,enabled:true},400)
-  await send('missions/4/decision',{choice:0})
-  await send('missions/4/decision',{choice:1},400)
+  await send('missions/'+setup+'/decision',{choice:0})
+  await send('missions/'+setup+'/decision',{choice:1},400)
 })
 test('baseline, real modified file, duplicate request, stale approval and restart',async t=>{
   const f=fixture()
   let app=await serve({...f,runtime:null})
   t.after(()=>app.stop())
-  const {send,get,wait}=await client(app)
-  await send('missions/3/decision',{choice:0})
+  const {send,get,wait,state}=await client(app)
+  const baseline=state.missions.find(m=>m.runner==='scan').id
+  await send('missions/'+baseline+'/decision',{choice:0})
   const request={runner:'scan',project:1,title:'rescan',requestId:randomUUID()}
   const {id}=await send('missions',request)
   assert.equal((await send('missions',request)).id,id)
@@ -55,12 +57,12 @@ test('baseline, real modified file, duplicate request, stale approval and restar
   await send('missions/'+a+'/decision',{choice:0})
   await send('missions/'+b+'/decision',{choice:0},400)
   await send('missions/'+b+'/decision',{choice:1})
-  assert.notEqual((await get('missions/'+a+'/export')).files['first.js'],(await get('missions/3/export')).files['first.js'])
+  assert.notEqual((await get('missions/'+a+'/export')).files['first.js'],(await get('missions/'+baseline+'/export')).files['first.js'])
   await app.stop()
   app=await serve({...f,runtime:null})
   const again=await client(app)
   assert.equal(again.state.projects[0].baseline,a)
-  assert.equal(again.state.missions.length,7)
+  assert.equal(again.state.missions.length,6)
 })
 test('watch remains quiet on clean source and declined unchanged findings',async ()=>{
   const {parent,home}=fixture()
@@ -175,16 +177,20 @@ test('eval cards use saved facts, separate approval from review and include no f
   const {get,send,state}=await client(app)
   assert.equal(state.app,'Salience')
   const verdict=async id=>(await get('missions/'+id)).evaluation.summary.verdict
-  assert.equal(await verdict(1),'review')
-  assert.equal(await verdict(2),'pass')
-  assert.equal(await verdict(3),'pending')
-  assert.equal(await verdict(4),'pending')
-  await send('missions/4/decision',{choice:1})
-  assert.equal(await verdict(4),'pass')
-  await send('missions/3/decision',{choice:1})
-  assert.equal(await verdict(3),'review')
-  await send('missions/3/eval',{version:0,verdict:'pass',reason:'override'},400)
-  const scan=await get('missions/3')
+  const readiness=state.missions.find(m=>m.runner==='system'&&m.status==='complete').id
+  const baseline=state.missions.find(m=>m.runner==='scan').id
+  const setup=state.missions.find(m=>m.runner==='system'&&m.status==='decision').id
+  // Historical workspaces can still contain a research brief.
+  assert.equal(evaluate({runner:'research',status:'complete',summary:'Report',evidence:[{text:'Source'}]}).summary.verdict,'review')
+  assert.equal(await verdict(readiness),'pass')
+  assert.equal(await verdict(baseline),'pending')
+  assert.equal(await verdict(setup),'pending')
+  await send('missions/'+setup+'/decision',{choice:1})
+  assert.equal(await verdict(setup),'pass')
+  await send('missions/'+baseline+'/decision',{choice:1})
+  assert.equal(await verdict(baseline),'review')
+  await send('missions/'+baseline+'/eval',{version:0,verdict:'pass',reason:'override'},400)
+  const scan=await get('missions/'+baseline)
   assert.equal(evaluate(scan,false).summary.verdict,'fail')
 })
 test('human verdict requires evidence and a reason, rejects stale edits and survives restart',async t=>{
@@ -227,7 +233,7 @@ test('human verdict requires evidence and a reason, rejects stale edits and surv
 test('brand assets are available offline, with local files excluded from the server',async t=>{
   const app=await serve({...fixture(),runtime:null})
   t.after(app.stop)
-  for (const [path,type] of [['/salience.svg','image/svg+xml'],['/Geist-Variable.woff2','font/woff2'],['/focus.js','text/javascript']]) {
+  for (const [path,type] of [['/salience.svg','image/svg+xml'],['/Geist-Variable.woff2','font/woff2'],['/insights.js','text/javascript'],['/insights.css','text/css'],['/menus.css','text/css']]) {
     const res=await fetch(app.origin+path)
     assert.equal(res.status,200)
     assert.equal(res.headers.get('content-type').split(';')[0],type)

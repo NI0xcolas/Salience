@@ -19,7 +19,7 @@ export async function bridge(base, command, arg, readBody, query='') {
       if(!/^[1-9]\d*$/.test(arg)) throw new Error('Supply a project number.')
       return get('memory?project='+arg+'&q='+encodeURIComponent(query))
     case 'read': {
-      if (!/^(?:(?:sal|orb)-)?\d+$/i.test(arg)) throw new Error('Supply a mission number.')
+      if (!/^(?:(?:sal|orb)-)?\d+$/i.test(arg)) throw new Error('Supply a run number.')
       return get('missions/'+Number(arg.replace(/^(?:sal|orb)-/i,'')))
     }
     case 'post': {
