@@ -1,0 +1,132 @@
+/* Retain the browser's select, label, form, and type-ahead behavior. */
+select:where(:not([multiple], [size])) {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+select:disabled {
+  cursor: not-allowed;
+  opacity: .65;
+}
+select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+@media (hover: hover) {
+  select:enabled:hover, #filters select:enabled:hover {
+    border-color: var(--dim);
+  }
+}
+@media (pointer: coarse) {
+  select:where(:not([multiple], [size])) { min-block-size: 44px; }
+}
+
+/* Leave list boxes, high contrast, and older browsers on native pickers. */
+@supports (appearance: base-select) and selector(::picker(select)) {
+  @media (forced-colors: none) {
+    select:where(:not([multiple], [size])),
+    select:where(:not([multiple], [size]))::picker(select) {
+      appearance: base-select;
+    }
+    select:where(:not([multiple], [size])) {
+      align-items: center;
+      gap: .5em;
+      white-space: nowrap;
+    }
+    select::picker-icon {
+      content: "";
+      flex: none;
+      inline-size: .46em;
+      block-size: .46em;
+      margin: -.2em .36em 0 .15em;
+      border: solid currentColor;
+      border-width: 0 1.5px 1.5px 0;
+      transform: rotate(45deg);
+    }
+    select:open::picker-icon {
+      color: var(--accent);
+      transform: translateY(.2em) rotate(225deg);
+    }
+    select::picker(select) {
+      box-sizing: border-box;
+      inline-size: max-content;
+      min-inline-size: min(max(12rem, anchor-size(width)), 100vw - 1rem);
+      max-inline-size: min(28rem, 100vw - 1rem);
+      max-block-size: min(24rem, 48dvh);
+      margin-block: 4px;
+      padding: 4px;
+      overflow: auto;
+      overscroll-behavior: contain;
+      scroll-padding-block: 4px;
+      background: var(--panel);
+      color: var(--ink);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      box-shadow: 0 2px 5px #0001, 0 10px 28px #0002;
+      font: inherit;
+      font-size: max(13px, 1em);
+      font-weight: 450;
+      line-height: 1.4;
+      white-space: normal;
+    }
+    select:where(:not([multiple], [size])) option {
+      min-block-size: 34px;
+      padding: 7px 10px;
+      gap: 12px;
+      border-radius: 6px;
+      color: var(--ink);
+      cursor: pointer;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+    select option::checkmark {
+      order: 1;
+      margin-inline-start: auto;
+      color: var(--accent);
+      font-weight: 650;
+    }
+    select:where(:not([multiple], [size])) option:checked {
+      color: var(--accent);
+      background: var(--tint);
+      font-weight: 560;
+    }
+    select:where(:not([multiple], [size])) option:disabled {
+      cursor: not-allowed;
+      color: var(--dim);
+    }
+    @media (hover: hover) {
+      select:where(:not([multiple], [size])) option:enabled:hover {
+        background: var(--subtle);
+        color: var(--ink);
+      }
+    }
+    select:where(:not([multiple], [size])) option:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: -2px;
+    }
+    @media (pointer: coarse) {
+      select:where(:not([multiple], [size])) option { min-block-size: 44px; }
+    }
+  }
+}
+/* Argus shares the Salience mark with a distinct, short eye movement. */
+svg.argusEye{display:inline-block;flex:none;vertical-align:middle;color:#00756e;pointer-events:none}
+#rail svg.argusEye,[data-theme=dark] svg.argusEye,.dark svg.argusEye{color:#4bd6c2}
+svg.argusEye circle,svg.argusEye path{transform-origin:24px 21px}
+@media(prefers-reduced-motion:no-preference){
+ svg.argusEye circle{animation:argusLook 4.4s ease-in-out both}
+ svg.argusEye path{animation:argusBlink 4.4s ease-in-out both}
+ button:is(:hover,:focus-visible) svg.argusEye circle{animation:argusGlance 1.3s ease-in-out}
+ @keyframes argusLook{0%,14%,61%,78%,100%{transform:none}28%,40%{transform:translateX(2px)}49%{transform:translateX(-1.5px)}82%{transform:scaleY(.15)}86%{transform:none}}
+ @keyframes argusBlink{0%,28%,78%,86%,100%{transform:none}42%{transform:scaleY(.93)}82%{transform:scaleY(.22)}}
+ @keyframes argusGlance{0%,100%{transform:none}45%{transform:translateX(2.2px)}}
+}
+@media(forced-colors:active){svg.argusEye{color:ButtonText!important}}
+@supports (appearance:base-select) and selector(::picker(select)){
+ @media(forced-colors:none){
+  body select:where(:not([multiple],[size])):not([hidden]){display:inline-flex!important;align-items:center;justify-content:space-between}
+  select::picker-icon{margin-inline-start:auto}
+ }
+}

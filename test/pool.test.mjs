@@ -48,7 +48,7 @@ function complete(run) {
 test('worker capacity limits parallel jobs and each worker sees its own source snapshot',async t=>{
   const p=await pool(t,{capacity:2})
   const {send,wait}=p.api
-  await send('workers',{limit:5},400)
+  await send('workers',{limit:1.5},400)
   const draft=await p.submit({runner:'draft'})
   const first=await p.run(1)
   assert.equal(first.draft,true)

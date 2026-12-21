@@ -1,7 +1,7 @@
 {
   "name": "salience-workspace",
   "private": true,
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Compare Codex, Claude Code and Google Antigravity reviews in a local workspace.",
   "license": "Apache-2.0",
   "type": "module",

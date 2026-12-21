@@ -4,6 +4,10 @@ const paths = {
   arrow:'M4 12h16M14 6l6 6-6 6',
   plus:'M12 5v14M5 12h14',
   inbox:'M3 14l3-9h12l3 9v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1zM3.2 14h5l2 3h3.6l2-3h5',
+  team:'M14 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M2 20v-1c0-3 3-5 8-5s8 2 8 5v1M17 5a3.5 3.5 0 0 1 0 6.5M20 15q2 1 2 4',
+  chart:'M3 3v18h18M7 16v-4m6 4V5m6 11V9',
+  eye:'M2 12Q12-4 22 12Q12 28 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+  list:'M8 5h13M8 12h13M8 19h13M3 5h.1M3 12h.1M3 19h.1',
   layers:'m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5',
   pulse:'M2 12h5l3-8 4 16 3-8h5',
   archive:'M4 9v10a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V9M3 4h18v5H3zM10 13h4',
@@ -32,4 +36,4 @@ const paths = {
   server:'M4 4h16v6H4zM4 14h16v6H4zM7 7h.1M7 17h.1',
   power:'M12 3v9M7 5a9 9 0 1 0 10 0'
 }
-export const icon = (name,size=18)=>'<svg width="'+size+'" height="'+size+'" class="icon '+name+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+(paths[name]||paths.note)+'"/></svg>'
+export const icon = (name,size=18)=>name==='eye'?'<svg class="argusEye" viewBox="0 0 48 42" width="'+(size+3)+'" height="'+(size+3)+'" aria-hidden="true" fill="currentColor"> <circle cx="24" cy="21" r="5.5"/> <path d="M31.87 24.21L47.36 21.88 46.02 24.49 44.14 26.71 30.89 25.98Z M30.49 26.49L42.88 27.93 40.98 29.65 39.21 31.2 29.01 27.87Z M28.48 28.23L38.11 32.09 36.35 33.35 34.55 34.42 26.64 29.08Z M26.03 29.26L33.38 34.99 31.51 35.74 29.62 36.31 24.02 29.5Z M23.38 29.48L28.42 36.58 26.51 36.86 24.6 36.99 21.39 29.09Z M20.79 28.87L23.4 36.99 21.49 36.86 19.58 36.58 19.02 27.89Z M18.51 27.49L18.38 36.31 16.49 35.74 14.62 34.99 17.13 26.01Z M16.77 25.48L13.45 34.42 11.65 33.35 9.89 32.09 15.92 23.64Z M15.74 23.03L8.79 31.2 7.02 29.65 5.12 27.93 15.5 21.02Z M15.52 20.38L3.86 26.71 1.98 24.49 0.64 21.88 15.91 18.39Z M16.13 17.79L0.64 20.12 1.98 17.51 3.86 15.29 17.11 16.02Z M17.51 15.51L5.12 14.07 7.02 12.35 8.79 10.8 18.99 14.13Z M19.52 13.77L9.89 9.91 11.65 8.65 13.45 7.58 21.36 12.92Z M21.97 12.74L14.62 7.01 16.49 6.26 18.38 5.69 23.98 12.5Z M24.62 12.52L19.58 5.42 21.49 5.14 23.4 5.01 26.61 12.91Z M27.21 13.13L24.6 5.01 26.51 5.14 28.42 5.42 28.98 14.11Z M29.49 14.51L29.62 5.69 31.51 6.26 33.38 7.01 30.87 15.99Z M31.23 16.52L34.55 7.58 36.35 8.65 38.11 9.91 32.08 18.36Z M32.26 18.97L39.21 10.8 40.98 12.35 42.88 14.07 32.5 20.98Z M32.48 21.62L44.14 15.29 46.02 17.51 47.36 20.12 32.09 23.61Z"/> </svg>':'<svg width="'+size+'" height="'+size+'" class="icon '+name+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+(paths[name]||paths.note)+'"/></svg>'

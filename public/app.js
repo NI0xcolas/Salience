@@ -1,7 +1,7 @@
 import {spaces,agentName,agentOptions,agentOf} from './spaces.js'
 import {operations} from './operations.js'
 import {icon} from './icons.js'
-import {drawFocus} from './focus.js'
+import {insights,scopeSelect,evalSummary,guidance,setDismissed,askArgus,departmentEditor,saveDepartments} from './insights.js'
 import {evalList,evalCard,reviewFields} from './evals.js'
 const $=id=>document.getElementById(id)
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
@@ -11,11 +11,11 @@ const names={check:'Integrity check',system:'System',scan:'Local inspector',rese
 const runnerName=m=>agentName(agentOf(m))?agentName(agentOf(m))+(m.runner==='draft'?' draft':' review'):names[m.runner]
 const labels={decision:'Needs you',complete:'Completed',failed:'Failed',running:'Running',queued:'Queued',interrupted:'Interrupted',stopped:'Stopped'}
 const statusIcon=s=>({running:'run',queued:'pending',interrupted:'failed'}[s]||s)
-const navs={inbox:['Inbox','inbox'],missions:['All missions','layers'],evals:['Evals','shield'],activity:['Activity','pulse'],archive:['Archive','archive']}
+const navs={inbox:['Inbox','inbox'],missions:['All runs','list'],team:['Team','team'],performance:['Performance','chart'],evals:['Evals','shield'],argus:['Argus','eye'],activity:['Activity','pulse'],archive:['Archive','archive']}
 const root=document.documentElement
 try {if(localStorage.getItem('salience-theme')==='dark')root.dataset.theme='dark'} catch {}
 const selected=new Map(), drafts=new Map()
-let state={agents:{},workers:2,automations:[],projects:[],missions:[],events:[]}, mode='inbox', project=0, filter='all', active=0, tab='overview',
+let state={agents:{},workers:1,automations:[],projects:[],missions:[],events:[]}, mode='inbox', project=0, filter='all', active=0, tab='overview',
     detail=null, list=[], query='', searching=false, online=true, stopped=false, busy=false, loading=0, toastTimer, detailRequest=0
 const proj=id=>state.projects.find(p=>p.id===id) || {}
 const clockFormat=new Intl.DateTimeFormat('en-US',{hour:'numeric',minute:'2-digit'})
@@ -30,7 +30,7 @@ const day=stamp=>{
 }
 const stamp=t=>day(t)+' · '+time(t)
 const ico=(act,label,glyph,opts='')=>`<button type="button" class="ico" title="${esc(label)}" aria-label="${esc(label)}" data-do="${act}" ${opts}>${icon(glyph,17)}</button>`
-const status=(s,small=false)=>`<span class="state ${s}" aria-label="${labels[s]}" title="${labels[s]}">${icon(statusIcon(s),small?16:15)}${small?'':labels[s]}</span>`
+const status=(s,small=false)=>`<span class="state ${s}" ${small?'role="img" aria-label="'+labels[s]+'"':''} title="${labels[s]}">${icon(statusIcon(s),small?16:15)}${small?'':labels[s]}</span>`
 const brand=`<img src="/salience.svg" alt="">`
 const projectMark=icon('folder',16)
 const modal=$('modal')
@@ -38,24 +38,24 @@ const ops=operations({state:()=>state,project:()=>project||detail?.project||1,di
  open:id=>navigate('missions',0,id)})
 const shared=spaces({state:()=>state,project:()=>project,modal,dialog,api,key,esc,compose:newMission,fail:failure})
 const firstTab=()=>mode==='activity'?'history':mode==='evals'?'eval':'overview'
-const link=id=>mode==='evals'?'#evals'+(id?'-'+id:''):id?'#mission-'+id:location.pathname
-
-// Preserve the original records and exported paths. Refresh only the launch copy.
-function display(m){
- if(m?.project!==1)return m
- if(m.id===3 && m.title==='Capture Orbit’s first source baseline'){
-   m.title='Review the first source baseline'
-   if(m.status==='decision')m.summary='This snapshot predates Salience. To start with the current files, choose Skip for now and then Scan again.\n\n'+m.summary
+const board=next=>['team','performance','argus'].includes(next)
+const scoped=next=>board(next)||next==='evals'
+const suffix=()=>project?'?project='+project:''
+const link=id=>mode==='evals'?'#evals'+(id?'-'+id:'')+suffix():id?'#mission-'+id:location.pathname
+let choice='',range=0,limit=40,lastBoard=''
+function drawBoard(){
+ const page=$('insights')
+ const focus=page.contains(document.activeElement)?document.activeElement:null
+ const markup=insights(mode,{state,project,esc,key,stamp,proj,status,brand,title:title(),choice,range,limit})
+ if(markup===lastBoard&&page.firstElementChild)return
+ page.innerHTML=markup
+ lastBoard=markup
+ if(focus){
+   const replacement=focus.id?$(focus.id):Array.from(page.querySelectorAll('button')).find(b=>b.dataset.do===focus.dataset.do&&b.dataset.id===focus.dataset.id)
+   replacement?.focus({preventScroll:true})
  }
- if((m.id===1 && m.runner==='research') || (m.id===2 && m.runner==='system')){
-   for(const field of ['summary','preview'])if(m[field])m[field]=m[field].replaceAll('Orbit','Salience')
-   if(m.preview && m.status==='complete')m.preview=m.id===2
-     ?'Startup checks for the database, local server and Codex CLI.'
-     :'Which parts of Tempo’s agent platform make sense for one person?'
-   if(m.id===1)for(const item of m.evidence||[])item.text=item.text.replaceAll('Orbit','Salience')
- }
- return m
 }
+
 function toast(message) {
   clearTimeout(toastTimer)
   $('toast').textContent=message
@@ -70,12 +70,24 @@ async function api(path,body){
   if(!res.ok)throw new Error(data.error||'Request failed.')
   return data
 }
+const narrow=matchMedia('(max-width:1120px)')
+function setRail(open,restore=false){
+ const shown=narrow.matches&&open
+ document.body.classList.toggle('show-rail',shown)
+ for(const id of ['queue','inspector','insights'])$(id).inert=shown
+ const trigger=document.querySelector('button[aria-controls="rail"]')
+ trigger?.setAttribute('aria-expanded',String(shown))
+ if(shown)($('rail').querySelector('button.selected')||$('rail').querySelector('button'))?.focus()
+ else if(restore)trigger?.focus()
+}
+narrow.addEventListener('change',()=>{if(!stopped)setRail(false)})
 function drawRail(){
+  const focus=$('rail').contains(document.activeElement)?document.activeElement:null
   const dark=root.dataset.theme==='dark'
   const need=state.missions.filter(m=>!m.archived && m.status==='decision').length
   $('rail').innerHTML=`<button class="brand" data-do="nav" data-id="inbox" aria-label="Salience home">${brand}<strong>Salience</strong></button>
-  <button class="new primary" data-do="new" aria-keyshortcuts="N">${icon('plus',18)}New mission<kbd aria-hidden="true">N</kbd></button>
-  <nav aria-label="Missions">
+  <button class="new primary" data-do="new" aria-keyshortcuts="N">${icon('plus',18)}New run<kbd aria-hidden="true">N</kbd></button>
+  <nav aria-label="Runs">
     ${Object.entries(navs).map(([id,[name,glyph]])=>`<button data-do="nav" data-id="${id}" class="${mode===id?'selected':''}" aria-pressed="${mode===id}">${icon(glyph)}${name}${id==='inbox' && need?`<span class="count">${need}</span>`:''}</button>`).join('')}
     <button data-do="spaces">${icon('layers')}Shared spaces</button>
     <button data-do="memory">${icon('book')}Memory</button>
@@ -83,17 +95,18 @@ function drawRail(){
   </nav>
   <div class="divider"></div>
   <div class="rail-title">Projects ${ico('connect','Connect a project','plus')}</div>
-  <nav class="projects" aria-label="Projects">${state.projects.map(p=>`<button data-do="project" data-id="${p.id}" class="${p.id===project?'selected':''}" title="${esc(p.path)}">${projectMark}<span>${esc(p.name)}</span></button>`).join('')}</nav>
+  <nav class="projects" aria-label="Projects">${state.projects.map(p=>`<button data-do="project" data-id="${p.id}" class="${p.id===project?'selected':''}" aria-pressed="${p.id===project}" title="${esc(p.path)}">${projectMark}<span>${esc(p.name)}</span></button>`).join('')}</nav>
   <div class="rail-bottom"><div class="prefs"><button data-do="settings" class="settings">${icon('gear',17)}Settings</button>${ico('theme',dark?'Use light theme':'Use dark theme',dark?'sun':'moon')}</div>
   <div class="identity"><span class="avatar">${icon('server',18)}</span><span><b>Local workspace</b><small><i class="light ${online?'':'away'}"></i>${online?state.missions.filter(m=>m.status==='running').length+' / '+state.workers+' workers busy':'Offline'}</small></span></div></div>`
+  if(focus)Array.from($('rail').querySelectorAll('button')).find(b=>b.dataset.do===focus.dataset.do&&b.dataset.id===focus.dataset.id)?.focus({preventScroll:true})
 }
-function title(){return project?proj(project).name:navs[mode][0]}
+function title(){return project&&!scoped(mode)?proj(project).name:navs[mode][0]}
 function drawListHead(){
  const tabs=mode==='evals'?[['all','All'],['review','Review'],['pending','Pending'],['pass','Passed'],['fail','Failed']]:
    [['all','All'],['decision','Needs you'],['running','Active']]
- const nav=`<div class="headrow"><button class="ico mobile" data-do="rail" aria-label="Navigation" title="Open navigation">${icon('menu',20)}</button><span class="mobile logo">${brand}</span><h1>${esc(title())}</h1>
-   <button class="ico mobile" data-do="new" aria-label="New mission">${icon('plus')}</button>${ico('search',searching?'Close search':'Search missions (Ctrl K)',searching?'close':'search')}</div>`
- $('list-head').innerHTML=nav+(searching?`<input id="query" autocomplete="off" aria-label="Search" placeholder="Search titles and summaries" value="${esc(query)}">`:'')+
+ const nav=`<div class="headrow"><button class="ico mobile" data-do="rail" aria-label="Open navigation" aria-controls="rail" aria-expanded="false" title="Open navigation">${icon('menu',20)}</button><span class="mobile logo">${brand}</span><h1>${esc(title())}</h1>
+   <button class="ico mobile" data-do="new" aria-label="New run">${icon('plus')}</button>${ico('search',searching?'Close search':'Search runs (Ctrl K)',searching?'close':'search')}</div>`
+ $('list-head').innerHTML=nav+(mode==='evals'?scopeSelect(state,project,esc)+'<div id="eval-summary"></div>':'')+(searching?`<input id="query" autocomplete="off" aria-label="Search" placeholder="Search titles and summaries" value="${esc(query)}">`:'')+
  (['activity','archive'].includes(mode)?'':`<div class="filters ${mode==='evals'?'eval-filters':''}">${tabs.map(([id,label])=>`<button class="${filter===id?'chosen':''}" aria-pressed="${filter===id}" data-do="filter" data-id="${id}">${label}</button>`).join('')}</div>`)
 }
 const pageSize=80
@@ -109,6 +122,7 @@ function drawList(reveal=false){
  const start=pageIndex*pageSize,shown=list.slice(start,start+pageSize)
  let html=''
  if(mode==='evals'){
+   $('eval-summary').innerHTML=evalSummary(visible)
    html=evalList(shown,active,{esc,proj,stamp,time,day})
  } else if(mode==='activity'){
    const byId=new Map(visible.map(m=>[m.id,m]))
@@ -127,8 +141,8 @@ function drawList(reveal=false){
    ${ico('page-up','Previous page','back',pageIndex?'':'disabled')}
    <span>${start+1}–${start+shown.length} of ${list.length}</span>
    ${ico('page-down','Next page','arrow',start+pageSize<list.length?'':'disabled')}</div>`
- $('list').innerHTML=html||`<div class="empty">${icon(term?'search':'inbox',27)}<b>${term?'No matches':mode==='evals'?'No matching evals':filter==='running'?'No active missions':filter==='decision'?'All caught up':mode==='archive'?'Archive is empty':'No missions yet'}</b>
- <button class="textbtn" data-do="${term?'search':filter!=='all'?'reset':'new'}">${term?'Clear search':filter!=='all'?'Show all':'New mission'}</button></div>`
+ $('list').innerHTML=html||`<div class="empty">${icon(term?'search':'inbox',27)}<b>${term?'No matches':mode==='evals'?'No matching evals':filter==='running'?'No active runs':filter==='decision'?'All caught up':mode==='archive'?'Archive is empty':'No runs yet'}</b>
+ <button class="textbtn" data-do="${term?'search':filter!=='all'?'reset':'new'}">${term?'Clear search':filter!=='all'?'Show all':'New run'}</button></div>`
 }
 function drawToolbar(){
  const m=detail
@@ -136,12 +150,12 @@ function drawToolbar(){
  $('tools').innerHTML=`<button class="ico mobile-back" data-do="back" aria-label="Back to list">${icon('back')}</button>`+
  (m?`<span class="crumb">${projectMark}<span>${esc(proj(m.project).name)}</span><em>/</em><span class="mono">${key(m.id)}</span></span>
  <div class="tools-actions">
- ${ico('copy','Copy mission link','link')}
+ ${ico('copy','Copy run link','link')}
  <a href="/api/missions/${m.id}/export" download class="ico" title="Export evidence" aria-label="Export evidence">${icon('download',17)}</a>
- ${ico('archive',m.archived?'Restore mission':m.status==='decision'||running(m)?'Resolve or stop before archiving':'Archive mission',m.archived?'restore':'archive',running(m)||m.status==='decision'?'disabled':'')}
+ ${ico('archive',m.archived?'Restore run':m.status==='decision'||running(m)?'Resolve or stop before archiving':'Archive run',m.archived?'restore':'archive',running(m)||m.status==='decision'?'disabled':'')}
  <i class="bar"></i>
- ${ico('prev','Previous mission (K)','up',pos<=0?'disabled':'')}
- ${ico('next','Next mission (J)','down',pos===-1 || pos>=list.length-1?'disabled':'')}
+ ${ico('prev','Previous run (K)','up',pos<=0?'disabled':'')}
+ ${ico('next','Next run (J)','down',pos===-1 || pos>=list.length-1?'disabled':'')}
  </div>`:'')
 }
 function points(events){
@@ -152,7 +166,7 @@ function overview(m){
  if(m.brief)out+=`<div class="intro"><h3>Assignment</h3><p>${esc(m.brief)}</p></div>`
  if(running(m))out+=`<div class="working">${status(m.status)}<span>${esc(m.events[0]?.title)}</span><button class="secondary" data-do="stop">${icon('stop',14)}Stop</button></div>`
  const setup=m.kind==='preference' && m.status==='decision'
- if(setup)out+='<p class="summary">Pick the runner you use most. You can change it for any mission.</p>'
+ if(setup)out+='<p class="summary">Pick the runner you use most. You can change it for any run.</p>'
  else if(m.summary)out+=`<p class="summary">${esc(m.summary)}</p>`
  if(m.status==='decision'){
    const d=m.decision, pick=selected.get(m.id)??0
@@ -163,14 +177,14 @@ function overview(m){
      <span class="answer"><strong>${esc(name)}${state.agents[d.values?.[i]]?.version?`<small class="version">v${esc(state.agents[d.values[i]].version)}</small>`:''}</strong>${d.descriptions?.[i]?`<small>${esc(d.descriptions[i])}</small>`:''}</span>
      <span class="radio"></span></label>`).join('')}</div>
     <div class="decide"><button class="primary" data-do="decide">${m.kind==='preference'?'Save default':m.runner==='scan'?'Confirm choice':'Record decision'}${icon('arrow',16)}</button>
-    <small>${m.kind==='preference'?'No mission will start.':m.runner==='scan'?'Source files stay unchanged.':'This records your choice only.'}</small></div></section>`
+    <small>${m.kind==='preference'?'No run will start.':m.runner==='scan'?'Source files stay unchanged.':'This records your choice only.'}</small></div></section>`
  } else if(m.answer)out+=`<div class="answer-log">${icon('complete')}<div><b>${esc(m.answer)}</b><small>Decision recorded · ${stamp(m.answered)}</small></div></div>`
  if(m.usage)out+=`<div class="token-count">Reported usage · ${Number(m.usage.input_tokens||0).toLocaleString()} input · ${Number(m.usage.output_tokens||0).toLocaleString()} output tokens</div>`
  if(!running(m) && m.status!=='decision'){
    out+='<div class="after">'
    if (m.runner==='scan')out+='<button class="secondary" data-do="rescan">'+icon('restore',15)+'Scan again</button>'
    if (m.runner==='research' || m.runner==='system')out+='<button class="secondary" data-do="tab" data-id="evidence">'+icon('book',15)+'View evidence</button>'
-   if(Object.values(state.agents).some(a=>a.ready)||m.runner==='check')out+=`<button class="secondary" data-do="follow">${icon('restore',15)}${m.runner==='check'?'Run checks again':['failed','interrupted','stopped'].includes(m.status)?(m.checkpoint||m.hasPatch?'Continue from checkpoint':'Retry mission'):m.runner==='draft'?'Continue draft':'Ask a follow-up'}</button>`
+   if(Object.values(state.agents).some(a=>a.ready)||m.runner==='check')out+=`<button class="secondary" data-do="follow">${icon('restore',15)}${m.runner==='check'?'Run checks again':['failed','interrupted','stopped'].includes(m.status)?(m.checkpoint||m.hasPatch?'Continue from checkpoint':'Retry run'):m.runner==='draft'?'Continue draft':'Ask a follow-up'}</button>`
    out+='</div>'
  }
  if(agentName(agentOf(m))||m.space)out+=`<div class="working space-strip"><span>${m.peer||m.independent?'Independent reviews':'Shared space'} · ${key(m.space||m.id)}</span>
@@ -185,27 +199,24 @@ function content(m){
  if(tab==='history')return ops.progress(m)+points(m.events)
  if(tab==='eval')return evalCard(m,state.missions,{esc,key,stamp})
  return m.evidence.map(e=>`<section class="fact"><h3>${e.url?`<a href="${esc(e.url)}" rel="noreferrer" target="_blank">${esc(e.label)} ${icon('external',14)}</a>`:esc(e.label)}</h3><p>${esc(e.text)}</p></section>`).join('')||
- '<p>There is no attached evidence for this mission.</p>'
+ '<p>There is no attached evidence for this run.</p>'
 }
 function drawDetail(replace=false){
  drawToolbar()
  if(!detail){
-   $('detail').innerHTML=`<div class="empty">${icon('layers',32)}<b>Select a mission</b><span>Its report and decisions will appear here.</span></div>`
+   $('detail').innerHTML=`<div class="empty">${icon('layers',32)}<b>Select a run</b><span>Its report and decisions will appear here.</span></div>`
    $('notes').innerHTML=''
    return
  }
  const m=detail, old=$('detail').scrollTop
  const tabs=[['overview','Overview'],['evidence','Evidence'],['eval','Eval'],['history','Timeline']]
  $('detail').innerHTML=`<div class="inside ${replace?'enter':''}">
-   <div class="mast">
-    <div class="mastinfo"><h2>${esc(m.title)}</h2>
-    <div class="meta">${status(m.status)}<i></i>${runnerName(m)}<i></i><time>${stamp(m.created)}</time>${m.archived?'<span>Archived</span>':''}</div></div>
-    <canvas id="focus" width="900" height="600" aria-hidden="true"></canvas>
-   </div>
-   <div class="tabs" role="group" aria-label="Mission views">${tabs.map(([id,name])=>`<button class="${id===tab?'chosen':''}" aria-pressed="${id===tab}" data-do="tab" data-id="${id}">${name} ${id==='evidence'?`<span>${m.evidence.length}</span>`:id==='eval'?`<i class="eval-dot v-${m.evaluation.summary.verdict}"></i>`:''}</button>`).join('')}</div>
+   <header class="mast"><h2>${esc(m.title)}</h2>
+    <div class="meta">${status(m.status)}<i></i>${runnerName(m)}<i></i><time>${stamp(m.created)}</time>${m.archived?'<span>Archived</span>':''}</div>
+   </header>
+   <div class="tabs" role="group" aria-label="Run views">${tabs.map(([id,name])=>`<button class="${id===tab?'chosen':''}" aria-pressed="${id===tab}" data-do="tab" data-id="${id}">${name} ${id==='evidence'?`<span>${m.evidence.length}</span>`:id==='eval'?`<i class="eval-dot v-${m.evaluation.summary.verdict}"></i>`:''}</button>`).join('')}</div>
    <div id="content">${content(m)}</div>
  </div>`
- drawFocus($('focus'),m.runner)
  $('detail').scrollTop=replace?0:old
  if ($('notes').dataset.id!==String(m.id)||!$('note')){
   $('notes').dataset.id=m.id
@@ -223,23 +234,47 @@ async function openDetail(id,focus=true,read=true){
  if(focus && id) document.body.classList.add('reading')
  if(!id)document.body.classList.remove('reading')
  drawList(true)
- const m=id?display(await api('missions/'+id)):null
+ const m=id?await api('missions/'+id):null
  if (n!==detailRequest) return
+ // A run can finish between the list request and the detail request.
+ const row=m&&state.missions.find(entry=>entry.id===m.id)
+ if(row&&(row.status!==m.status||row.updated!==m.updated||row.evaluation.verdict!==m.evaluation.summary.verdict)){
+   Object.assign(row,{status:m.status,updated:m.updated,started:m.started,finished:m.finished,
+     elapsedMs:m.elapsedMs,archived:m.archived,evaluation:m.evaluation.summary,
+     preview:(m.decision?.question||m.summary||m.brief||'').slice(0,215)})
+   drawList(true)
+   drawRail()
+ }
  detail=m
  drawDetail(switching)
- if(focus || (switching && mode==='evals'))document.querySelector('.mission.on')?.scrollIntoView({block:'nearest'})
+ if(focus || (switching && mode==='evals'))$('list').querySelector('.on')?.scrollIntoView({block:'nearest'})
+ if(focus && m && matchMedia('(max-width:780px)').matches)$('tools').querySelector('.mobile-back')?.focus({preventScroll:true})
  if(read && m && !m.read) {
-   const entry=state.missions.find(e=>e.id===m.id)
-   if(entry) entry.read=true
+   if(row)row.read=true
    api('missions/'+id+'/read',{read:true}).catch(()=>{})
  }
 }
 async function navigate(next='inbox',p=0,id){
  pageIndex=0
+ if(next!==mode)range=0
  mode=next;project=p;filter='all';query='';searching=false
- document.body.classList.remove('show-rail','reading')
- drawRail(); drawListHead(); drawList()
+ setRail(false)
+ document.body.classList.remove('reading')
+ drawRail()
  document.title=title()+' · Salience'
+ $('insights').hidden=!board(mode)
+ $('queue').hidden=$('inspector').hidden=board(mode)
+ if(board(mode)){
+   detailRequest++;active=0;detail=null;list=[]
+   choice='';limit=40
+   history.replaceState(null,'','#'+mode+suffix())
+   $('list-head').replaceChildren()
+   drawBoard();$('insights').scrollTop=0
+   return
+ }
+ $('insights').replaceChildren()
+ lastBoard=''
+ drawListHead();drawList()
  $('list').scrollTop=0
  tab=firstTab()
  const attention=mode==='evals' && (list.find(m=>m.evaluation.verdict==='fail')||list.find(m=>m.evaluation.verdict==='review'))
@@ -254,13 +289,14 @@ async function sync(force=false){
   if(!online){online=true;drawRail()}
   if(data.same)return
   const first=!state.token
-  data.missions.forEach(display)
   state=data
   shared.refresh()
   if(first){
     return routeHash()
   }
-  drawRail();drawList()
+  drawRail()
+  if(board(mode))return drawBoard()
+  drawList()
   const id=list.some(m=>m.id===active)?active:list[0]?.id||0
   await openDetail(id,false,false)
  } catch(e){
@@ -269,6 +305,7 @@ async function sync(force=false){
  }
 }
 function dialog(title,body,form=''){
+ modal.setAttribute('aria-label',title)
  modal.innerHTML=`<form id="${form ||'panel'}"><div class="dialog-header"><h2>${esc(title)}</h2>${ico('dismiss','Close','close')}</div>${body}<p id="form-error" role="alert"></p></form>`
  modal.scrollTop=0
  if(!modal.open)modal.showModal()
@@ -281,7 +318,7 @@ function newMission(runner=state.runner,old=null,options={}){
  const selected=[runner,other,state.runner,...eligible].find(id=>eligible.includes(id))
  const retry=old&&(['failed','interrupted','stopped'].includes(old.status)||runner==='check')
  const kind=all[runner]?'review':runner
- const title=independent?'Independent review':additional?'Ask about both reviews':pair?'Compare agents':old?'Continue '+key(old.id):'New mission'
+ const title=independent?'Independent review':additional?'Ask about both reviews':pair?'Compare agents':old?'Continue '+key(old.id):'New run'
  const job=old?(independent||retry?old.title:'Follow-up · '+old.title).slice(0,120):''
  const choices={review:'Review · read-only',draft:'Draft · isolated edits',check:'Integrity check · local',scan:'Source comparison · local'}
  dialog(title,`
@@ -291,7 +328,7 @@ function newMission(runner=state.runner,old=null,options={}){
   <div id="agents" class="pair"><label>Agent<select name="provider">${agentOptions(all,selected,independent?other:null)}</select></label>
     <label id="second-label">Second opinion<select name="compare"></select></label></div>
   <p id="availability" class="hint"></p>
-  <label>Mission title<input name="title" maxlength="120" value="${esc(job)}" autocomplete="off"></label>
+  <label>Run title<input name="title" maxlength="120" value="${esc(job)}" autocomplete="off"></label>
   <div id="agent-fields">
     <label>Assignment<textarea name="brief" rows="4" placeholder="What should the agent investigate? What would count as evidence?" maxlength="16000" ${independent?'readonly':''}>${esc(independent||retry?old.brief:additional?'Compare the findings, verify the disagreements against the source, and recommend the next step.':'')}</textarea></label>
     ${old?.hasPatch&&!independent?'<label class="confirm" id="restore-label"><input type="checkbox" name="restore">Restore the saved patch in the new worker copy</label>':''}
@@ -306,7 +343,7 @@ function newMission(runner=state.runner,old=null,options={}){
     <label class="confirm"><input type="checkbox" name="confirm"><span id="confirm-name"></span></label>
     <label class="confirm" id="second-approval"><input type="checkbox" name="confirmCompare"><span id="confirm-second"></span></label>
   </div>
-  <div class="form-actions"><button type="button" data-do="dismiss" class="secondary">Cancel</button><button class="primary" id="launch">Start mission</button></div>`,'compose')
+  <div class="form-actions"><button type="button" data-do="dismiss" class="secondary">Cancel</button><button class="primary" id="launch">Start run</button></div>`,'compose')
  const form=$('compose'),f=form.elements
  if(independent)f.criteria.readOnly=true
  form.dataset.parent=old&&!independent?old.id:''
@@ -393,12 +430,24 @@ async function previewShare(){
  $('preview-body').hidden=false
  $('preview-body').scrollIntoView({block:'nearest'})
 }
-function settings(){
+async function setWorkers(limit){
+ await api('workers',{limit})
+ await sync(true)
+ settings()
+}
+function settings(custom=state.workerMode==='custom'){
  dialog('Workspace settings',`
    <div class="setting"><b>Default runner</b><div class="segmented">
-   ${[...Object.keys(state.agents),'scan'].map(v=>`<button type="button" data-do="default" data-id="${v}" class="${state.runner===v?'on':''}" ${v!=='scan'&&!state.agents[v].ready?'disabled':''}>${agentName(v)||'Local'}</button>`).join('')}</div></div>
+   ${[...Object.keys(state.agents),'scan'].map(v=>`<button type="button" data-do="default" data-id="${v}" aria-pressed="${state.runner===v}" class="${state.runner===v?'on':''}" ${v!=='scan'&&!state.agents[v].ready?'disabled':''}>${agentName(v)||'Local'}</button>`).join('')}</div></div>
 
-   <div class="setting"><b>Parallel workers</b><div class="segmented">${[1,2,3,4].map(n=>`<button type="button" data-do="workers" data-id="${n}" class="${state.workers===n?'on':''}" aria-pressed="${state.workers===n}">${n}</button>`).join('')}</div></div>
+   <div class="setting"><b>Parallel workers · ${state.workers}</b><div class="segmented">
+     <button type="button" data-do="workers" data-id="auto" class="${custom?'':'on'}" aria-pressed="${!custom}">Auto · ${state.autoWorkers}</button>
+     <button type="button" data-do="workers" data-id="custom" class="${custom?'on':''}" aria-pressed="${custom}">Custom</button>
+   </div></div>
+   ${custom?`<div class="setting"><label>Custom worker limit
+     <input type="number" name="workers" min="1" max="${Number.MAX_SAFE_INTEGER}" step="1" value="${state.workers}" required>
+   </label><button type="submit" class="secondary">Apply limit</button></div>`:''}
+   <p class="hint">Auto uses the smaller of half the available CPU threads and one worker per 2 GiB of total memory, rounded down to at least one. Higher limits can increase memory use and provider costs.</p>
    <p class="hint">${state.missions.filter(m=>m.status==='running').length} running · ${state.missions.filter(m=>m.status==='queued').length} queued. Lowering the limit lets active work finish.</p>
    <div class="watch"><div class="setting"><b>Agents</b><button type="button" class="textbtn" data-do="refresh-agents">Refresh connections</button></div>
     ${Object.values(state.agents).map(a=>`<div class="connection">
@@ -410,12 +459,12 @@ function settings(){
    ${state.projects.map(p=>`<div class="setting"><div><b>${esc(p.name)}</b><small>${!p.baseline?'Accept a source baseline first':p.watch?(p.lastCheck?'Last checked '+stamp(p.lastCheck):'Waiting for first check'):'Off'}</small></div>
    <button type="button" class="secondary" data-id="${p.id}" data-do="watch" ${!p.baseline?'disabled':''}>${p.watch?'Pause':'Enable'}</button></div>`).join('')}</div>
    <div class="setting"><b>Storage</b><span>SQLite · Local only</span></div>
-   <p class="hint">Missions, verdicts and decisions stay in the project’s .orbit folder. Export a mission from the reading pane to save its evidence separately.</p>
+   <p class="hint">Salience stores runs, verdicts and decisions in the .orbit folder inside the Salience installation. Export a run from the reading pane to save its evidence separately.</p>
    <div class="setting"><b>Shortcuts</b><span><kbd>N</kbd> New &nbsp; <kbd>J</kbd> <kbd>K</kbd> Browse &nbsp; <kbd>Ctrl K</kbd> Search</span></div>
-   <div class="form-actions"><button data-do="shutdown" type="button" class="secondary">${icon('power',15)}Stop server</button><button data-do="dismiss" type="button" class="primary">Done</button></div>`)
+   <div class="form-actions"><button data-do="shutdown" type="button" class="secondary">${icon('power',15)}Stop server</button><button data-do="dismiss" type="button" class="primary">Done</button></div>`,'worker-settings')
 }
 function connect(){
- dialog('Connect a project',`<label>Local project folder<input name="path" placeholder="example" required maxlength="240" autocomplete="off"></label>
+ dialog('Connect a project',`<label>Local project folder<input name="path" placeholder="Folder name" required maxlength="240" autocomplete="off"></label>
  <p class="hint">Enter the name of a folder alongside Salience. Use a local folder without links. Connecting it saves its path and starts no work.</p>
  <div class="form-actions"><button type="button" data-do="dismiss" class="secondary">Cancel</button><button class="primary">Connect project</button></div>`,'connect-project')
 }
@@ -431,10 +480,51 @@ async function act(action,id){
    document.querySelector('[data-do=theme]').focus()
    return
  }
- case 'rail':document.body.classList.toggle('show-rail');return
- case 'back':document.body.classList.remove('reading');return
- case 'nav':return navigate(id)
- case 'project':return navigate('project',Number(id))
+ case 'rail':return setRail(!document.body.classList.contains('show-rail'),true)
+ case 'back':
+   document.body.classList.remove('reading')
+   $('list').querySelector('.on')?.focus()
+   return
+ case 'nav':return navigate(id,scoped(id)?project:0)
+ case 'project':return navigate(scoped(mode)?mode:'project',Number(id))
+ case 'departments':
+   dialog('Edit departments',departmentEditor(state,esc),'departments-form')
+   $('departments-form').querySelector('input').focus()
+   return
+ case 'focus-queue':
+   choice=id;limit=40;drawBoard()
+   $('records-title')?.focus()
+   return
+ case 'group':choice=choice===id?'':id;limit=40;drawBoard();return
+ case 'more':limit+=40;drawBoard();return
+ case 'argus-dismiss':case 'argus-restore':{
+   const m=state.missions.find(m=>m.id===Number(id))
+   if(!m)return
+   const hide=action==='argus-dismiss'
+   setDismissed(m,hide)
+   drawBoard()
+   return toast(hide?'Dismissed in this browser. Restore from Dismissed.':'Restored to the attention queue.')
+ }
+ case 'argus-ask':{
+   await sync(true)
+   if(mode!=='argus')return
+   dialog('Ask Argus',askArgus({state,project,esc,key,proj,stamp}),'argus-questions')
+   $('argus-questions').querySelector('summary').focus()
+   return
+ }
+ case 'argus-handle':{
+   const m=await api('missions/'+Number(id))
+   if(mode!=='argus')return
+   if(m.archived||m.evaluation.summary.verdict==='pass'||running(m)){
+     await sync(true)
+     return toast('The run changed. Argus has refreshed the queue.')
+   }
+   return dialog('Argus · '+key(m.id),guidance(m,esc))
+ }
+ case 'inspect':case 'inspect-eval':
+   if(modal.open)modal.close()
+   history.pushState(null,'',location.href)
+   return navigate(action==='inspect'?'missions':'evals',project,Number(id))
  case 'page-up':
  case 'page-down':{
    const step=action==='page-up'?-1:1
@@ -447,6 +537,7 @@ async function act(action,id){
    pageIndex=0;filter=id||'all';drawListHead();drawList()
    tab=firstTab();return openDetail(list[0]?.id||0,false,false)
  case 'search':
+   if(board(mode))await navigate('missions',project)
    pageIndex=0;searching=!searching;query='';drawListHead();drawList()
    if(searching)$('query').focus()
    else return openDetail(list.some(m=>m.id===active)?active:list[0]?.id||0,false,false)
@@ -461,16 +552,20 @@ async function act(action,id){
    $('review-form').dataset.version=detail.review?.version||0
    return
  }
- case 'new':document.body.classList.remove('show-rail');return newMission()
+ case 'new':setRail(false);return newMission()
  case 'follow':return newMission(['check','draft'].includes(detail.runner)?detail.runner:'review',detail)
  case 'preview-share':return previewShare()
  case 'refresh-agents':
    modal.querySelector('[data-do="refresh-agents"]').textContent='Checking…'
    await api('providers',{});await sync(true);settings();return
  case 'space-mission':case 'space':case 'spaces':case 'pair':case 'handoff':case 'independent':case 'combine':
-   document.body.classList.remove('show-rail')
+   setRail(false)
    return shared.act(action,id)
- case 'workers':await api('workers',{limit:Number(id)});await sync(true);settings();return
+ case 'workers':
+   if(id==='auto')return setWorkers('auto')
+   settings(true)
+   $('worker-settings').elements.workers.select()
+   return
  case 'rescan':
    newMission('scan')
    $('compose').elements.project.value=String(detail.project);return
@@ -481,9 +576,9 @@ async function act(action,id){
  case 'dismiss':return modal.close()
  case 'default':await api('default',{runner:id});await sync(true);settings();return
  case 'shutdown':
-   if(!window.confirm('Stop the local Salience server? Use Open Salience to start it again.'))return
+   if(!window.confirm('Stop the local Salience server? Reopen Salience to start it again.'))return
    await api('shutdown',{});stopped=true;modal.close()
-   $('workspace').innerHTML='<div class="empty shutdown">'+brand+'<b>Salience is offline</b><p>Run Open Salience to reconnect to your inbox.</p></div>'
+   $('workspace').innerHTML='<div class="empty shutdown">'+brand+'<b>Salience is offline</b><p>Reopen Salience to return to your inbox.</p></div>'
    return
  case 'open':
    if(!list.some(m=>m.id===Number(id)))return navigate('missions',0,Number(id))
@@ -505,10 +600,10 @@ async function act(action,id){
    $('content').innerHTML=content(detail)
    $('detail').scrollTop=0
    return
- case 'copy':await navigator.clipboard.writeText(location.origin+'/'+(tab==='eval'?'#evals-':'#mission-')+active);return toast('Mission link copied')
+ case 'copy':await navigator.clipboard.writeText(location.origin+'/'+(tab==='eval'?'#evals-':'#mission-')+active);return toast('Run link copied')
  case 'archive':{
    const was=detail.archived
-   await api(target+'archive',{});await sync(true);return toast(was?'Restored to inbox':'Mission archived')
+   await api(target+'archive',{});await sync(true);return toast(was?'Restored to inbox':'Run archived')
  }
  case 'stop':
    if(!window.confirm('Stop this run? A new run will require a separate request.'))return
@@ -534,6 +629,10 @@ document.addEventListener('click',async e=>{
  busy=true
  try{await act(btn.dataset.do,btn.dataset.id)}catch(err){failure(err)}finally{busy=false}
 })
+document.addEventListener('change',e=>{
+ if(e.target.id==='scope')navigate(mode,Number(e.target.value)).then(()=>$('scope')?.focus()).catch(failure)
+ if(e.target.id==='range'){range=Number(e.target.value);choice='';limit=40;drawBoard()}
+})
 document.addEventListener('input',e=>{
  if(e.target.name==='answer')selected.set(active,Number(e.target.value))
  if(e.target.id==='note')drafts.set(active,e.target.value)
@@ -550,7 +649,12 @@ document.addEventListener('submit',async e=>{
  busy=true
  const f=e.target, field=f.elements
  try{
-  if(f.id==='compose'){
+  if(f.id==='departments-form'){
+    saveDepartments(f)
+    modal.close()
+    if(mode==='team'){choice='';limit=40;drawBoard()}
+    toast('Departments saved in this browser.')
+  } else if(f.id==='compose'){
    if(f.dataset.needs==='yes'&&!f.dataset.context){
      await previewShare()
      throw new Error('Review what will be shared, then confirm the agent.')
@@ -567,6 +671,8 @@ document.addEventListener('submit',async e=>{
     if(mode==='evals' && filter!=='all'){filter='all';drawListHead()}
     await sync(true)
     toast('Verdict saved')
+  } else if(f.id==='worker-settings'){
+    await setWorkers(field.workers.valueAsNumber)
   } else if(f.id==='connect-project'){
     const {project}=await api('projects',{path:field.path.value})
     modal.close();await sync(true);await navigate('project',project)
@@ -583,10 +689,12 @@ document.addEventListener('submit',async e=>{
 document.addEventListener('keydown',e=>{
  if(modal.open||busy||stopped)return
  if(e.key==='Escape'){
-    if(searching)act('search')
-    else document.body.classList.remove('reading','show-rail')
+    if(document.body.classList.contains('show-rail'))setRail(false,true)
+    else if(searching)act('search')
+    else if(document.body.classList.contains('reading'))act('back')
     return
  }
+ if(document.body.classList.contains('show-rail'))return
  if(e.ctrlKey||e.metaKey){
    if(e.key.toLowerCase()==='k'){e.preventDefault();act('search')}
    return
@@ -596,8 +704,11 @@ document.addEventListener('keydown',e=>{
  if(a){e.preventDefault();act(a).catch(failure)}
 })
 function routeHash(){
- const evals=location.hash.match(/^#evals(?:-(\d+))?$/)
- if(evals)return navigate('evals',0,Number(evals[1])||0)
+ const [hash,params]=location.hash.split('?')
+ const p=proj(Number(new URLSearchParams(params).get('project'))).id||0
+ if(board(hash.slice(1)))return navigate(hash.slice(1),p)
+ const evals=hash.match(/^#evals(?:-(\d+))?$/)
+ if(evals)return navigate('evals',p,Number(evals[1])||0)
  const id=Number(location.hash.split('mission-')[1])
  const linked=state.missions.find(m=>m.id===id)
  return navigate(linked?.archived?'archive':'inbox',0,id)
