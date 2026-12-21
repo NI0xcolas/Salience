@@ -2,19 +2,28 @@
 
 Compare **Codex**, **Claude Code**, and **Google Antigravity** in one local workspace. Ask two agents for independent reviews, pass a draft between them, and see which checks passed.
 
-[Download ZIP](https://github.com/NI0xcolas/Salience/archive/refs/heads/main.zip) · [Launch](#launch-salience) · [Try your first mission](#run-your-first-mission) · [Shared spaces](#shared-spaces) · [Features](#features) · [Eval cards](#read-an-eval-card) · [Guide](docs/guide.md)
+[Download ZIP](https://github.com/NI0xcolas/Salience/archive/refs/heads/main.zip) · [Launch](#launch-salience) · [Try your first run](#check-your-first-project) · [Shared spaces](#shared-spaces) · [Features](#features) · [Eval cards](#read-an-eval-card) · [Guide](docs/guide.md)
 
 ![Salience inbox showing two decisions waiting for review](docs/inbox.png)
 
+## What’s new in 0.6
+
+- **Argus** groups decisions and missing evidence. Ask about a result, let Argus check it, or dismiss it until the evidence changes. Only an operator can approve a result.
+- **Team** shows who owns each run and which assignments need attention.
+- **Performance** shows recorded durations, slow work and coverage. Older runs without timing stay out of duration calculations.
+- **Evals** lets you inspect recorded checks separately from your verdict. Changes to the supporting evidence can invalidate a previous review.
+
 ## Launch Salience
 
-Install [Node.js 24 or newer](https://nodejs.org/en/download). The first mission runs locally. You don’t need an AI account or an API key.
+Install [Node.js 24 or newer](https://nodejs.org/en/download). Your first run is local. You don’t need an AI account or an API key.
 
 **On Windows**
 
 1. [Download the ZIP](https://github.com/NI0xcolas/Salience/archive/refs/heads/main.zip) and choose **Extract All**. Use a local folder outside OneDrive.
-2. Open the extracted folder containing `package.json`. Double-click **Open Salience.cmd**.
-3. Leave the terminal open. If the browser doesn’t open, go to **[127.0.0.1:4317](http://127.0.0.1:4317/)**.
+2. Keep the extracted folder in a permanent location. Double-click **Install Salience.cmd** once. Windows builds a small launcher locally and creates a Start menu shortcut for your account.
+3. Next time, press the Windows key, type **Salience** and press Enter. The launcher starts the local server if needed and opens the browser. It does not start automatically at sign-in.
+
+The installer uses Windows PowerShell and the .NET Framework compiler. It needs no administrator access and makes no permanent execution policy change. For a portable launch, double-click **Open Salience.cmd** and keep its console open if one appears. To remove the shortcut, find Salience in Start, choose **Open file location** and delete the shortcut.
 
 **From a terminal**
 
@@ -28,11 +37,11 @@ Open **[127.0.0.1:4317](http://127.0.0.1:4317/)**. If you already extracted the 
 
 Closing the tab leaves the server running. To stop it, finish or stop queued and active work, then choose **Settings → Stop server**.
 
-## Run your first mission
+## Check your first project
 
-A **mission** is one assignment and its results. Try checking Salience itself. You can leave the two setup decisions in the inbox for later.
+A **run** is one assignment and its results. Try checking Salience itself. You can leave the two setup decisions in the inbox for later.
 
-1. Click **New mission** or press `N`. Leave the current project selected.
+1. Click **New run** or press `N`. Leave the current project selected.
 2. Under **Runner**, choose **Integrity check · local**. Set the title to `Check the Salience source`.
 3. Expand **File checks** and paste these two lines.
 
@@ -41,17 +50,17 @@ A **mission** is one assignment and its results. Try checking Salience itself. Y
    server.mjs | contains | createServer
    ```
 
-4. Click **Run checks**. When the mission finishes, open the **Eval** tab.
+4. Click **Run checks**. When the run finishes, open the **Eval** tab.
 
 On an unmodified checkout, expect **4 of 4 checks passed**. Salience verifies the source copy, parses JavaScript and JSON, finds the README, and confirms that `server.mjs` contains `createServer`. It runs no project code.
 
-To compare two runs, choose **Overview → Run checks again → Run checks**. Keep the same rules. Open **Eval** on the new mission and scroll to **Run history**.
+To compare two runs, choose **Overview → Run checks again → Run checks**. Keep the same rules. Open **Eval** on the new run and scroll to **Run history**.
 
 ## Shared spaces
 
 1. [Connect two agents](docs/guide.md#connect-agents) and open **Shared spaces → Compare agents**.
 2. Pick the project and both agents. Enter one assignment and confirm each provider. Click **Run both**. Each agent receives its own source copy and the same instructions. Neither gets the other’s answer.
-3. Compare the reports and evidence side by side. Check **Same source** and the individual verdicts. Select **Open mission → Eval** for the full card.
+3. Compare the reports and evidence side by side. Check **Same source** and the individual verdicts. Select **Open run → Eval** for the full card.
 4. Choose **Follow up** under one answer or **Ask about both**. Pick the next agent, preview the shared context, then confirm the new run.
 
 ![Codex and Google Antigravity independently reviewing the same discount calculation](docs/shared-space.png)
@@ -63,12 +72,12 @@ Already have a draft? Choose **Continue draft**, select another agent, and check
 | I want to… | Where to go |
 | --- | --- |
 | See what needs my decision | **Inbox → Needs you**. Read the assignment, evidence, and timeline together. |
-| Find changes since a known point | **New mission → Source comparison**. Review added, changed, and removed files before updating the baseline. |
-| Check files without a model | **New mission → Integrity check**. Verify the copy, JavaScript and JSON syntax, and your own file rules. |
-| Investigate a question | [**New mission → Review**](docs/guide.md#connect-agents). Get a read-only report with evidence and any questions. |
-| Review proposed edits | [**New mission → Draft**](docs/guide.md#review-a-patch-or-resume-a-draft). Inspect and download a patch. Salience leaves the original project untouched. |
-| Run work in parallel | **Settings → Parallel workers**. Choose 1–4 workers, with two by default. Each review, draft, or check gets its own source copy. |
-| Reuse what I’ve learned | [**Memory**](docs/guide.md#share-project-memory-with-a-mission). Search reports and decisions, or save a project fact for future missions. |
+| Find changes since a known point | **New run → Source comparison**. Review added, changed, and removed files before updating the baseline. |
+| Check files without a model | **New run → Integrity check**. Verify the copy, JavaScript and JSON syntax, and your own file rules. |
+| Investigate a question | [**New run → Review**](docs/guide.md#connect-agents). Get a read-only report with evidence and any questions. |
+| Review proposed edits | [**New run → Draft**](docs/guide.md#review-a-patch-or-resume-a-draft). Inspect and download a patch. Salience leaves the original project untouched. |
+| Run work in parallel | **Settings → Parallel workers**. Use Auto for a CPU and memory estimate or set a positive Custom count. Existing settings are preserved. Each review, draft, or check gets its own source copy. |
+| Reuse what I’ve learned | [**Memory**](docs/guide.md#share-project-memory-with-a-run). Search reports and decisions, or save a project fact for future runs. |
 | Repeat a check or review | [**Automations**](docs/guide.md#schedule-checks-and-reviews). Set a schedule or trigger on a changed scan, then choose a run limit. |
 | Pick up interrupted work | **Overview**. Continue from a saved checkpoint or start a fresh attempt. |
 | Send findings from another tool | Use the [terminal bridge](docs/guide.md#send-a-handoff) to post a report or ask for a decision. |
@@ -77,13 +86,13 @@ Already have a draft? Choose **Continue draft**, select another agent, and check
 
 **Completed** means the runner finished. **Passed** means the checks on that card succeeded. A syntax check alone cannot tell you whether the feature works.
 
-Open **Eval** inside a mission for each check, its result, and supporting evidence. Open **Evals** in the sidebar to filter all missions by verdict. Select a run ID in **Run history** to inspect the earlier result.
+Open **Eval** inside a run for each check, its result, and supporting evidence. Open **Evals** in the sidebar to filter all runs by verdict. Select a run ID in **Run history** to inspect the earlier result.
 
 | Verdict | What to do |
 | --- | --- |
 | Pending | Check the timeline or answer the question in **Overview**. |
 | Needs review | Inspect the evidence. For a report or draft, use **Record verdict** and explain your decision. |
-| Failed | Read the reason under the failed check. Fix the issue and repeat the mission. |
+| Failed | Read the reason under the failed check. Fix the issue and repeat the run. |
 | Passed | Read what the card covered before relying on the result. |
 
 Agent reports, drafts, research briefs, and handoffs need evidence and a human verdict to pass. A failed required check blocks a passing verdict. Answering a question records your decision. It does not launch another run.
@@ -95,7 +104,7 @@ Agent reports, drafts, research briefs, and handoffs need evidence and a human v
 Put the two folders next to each other. For example, if Salience lives in `work/Salience` and your project lives in `work/my-app`, enter just `my-app`.
 
 1. Click **+** beside **Projects**, enter the folder name, and select **Connect project**. Connecting saves the path without starting work.
-2. Choose **New mission → Source comparison · local**, select your project, and click **Run local scan**.
+2. Choose **New run → Source comparison · local**, select your project, and click **Run local scan**.
 3. Review the included paths in **Evidence**. In **Overview**, choose **Accept baseline → Confirm choice** to save a reference for later comparisons.
 4. Edit a file in your project and select **Scan again**. You decide when to replace the baseline.
 
@@ -103,7 +112,7 @@ Put the two folders next to each other. For example, if Salience lives in `work/
 
 ## Use one agent
 
-[Connect the CLI you use](docs/guide.md#connect-agents). Choose **New mission → Review · read-only** to investigate a question or **Draft · isolated edits** to propose changes. Select the agent. Leave **Second opinion** set to **Just one agent** for a single review.
+[Connect the CLI you use](docs/guide.md#connect-agents). Choose **New run → Review · read-only** to investigate a question or **Draft · isolated edits** to propose changes. Select the agent. Leave **Second opinion** set to **Just one agent** for a single review.
 
 > What happens when I pause an automation while a run is queued? Show me the code and the test that cover it.
 

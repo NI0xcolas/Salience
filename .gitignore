@@ -15,3 +15,6 @@ node_modules/
 .env*
 .DS_Store
 Thumbs.db
+
+# Launchers are built locally from the Windows source.
+/Salience.exe

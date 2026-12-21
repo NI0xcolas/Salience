@@ -8,7 +8,7 @@ import { Ledger, active, keyOf } from './lib/store.mjs'
 import { inspect, projectPath } from './lib/inventory.mjs'
 import { describe, detectProviders, executeProvider, isProvider, canRun } from './lib/providers.mjs'
 import { enqueue } from './lib/spaces.mjs'
-import { createPool } from './lib/pool.mjs'
+import { createPool, validateWorkerLimit } from './lib/pool.mjs'
 import { cleanupStale } from './lib/workspace.mjs'
 import { rules, configure, dispatch } from './lib/automations.mjs'
 import { welcome } from './lib/briefing.mjs'
@@ -16,7 +16,7 @@ import { watches, setWatch, checkWatches } from './lib/watch.mjs'
 
 const root = dirname(fileURLToPath(import.meta.url))
 const release=JSON.parse(readFileSync(join(root,'package.json'),'utf8')).version
-const staticFiles = new Map(['index.html','Geist-Variable.woff2','app.js','operations.js','spaces.js','style.css','salience.svg','icons.js','evals.js','focus.js'].map(name=>
+const staticFiles = new Map(['index.html','Geist-Variable.woff2','app.js','operations.js','spaces.js','style.css','salience.svg','icons.js','evals.js','focus.js','insights.js','insights.css','menus.css'].map(name=>
   [name==='index.html'?'/':'/'+name,[name,{'html':'text/html','css':'text/css','js':'text/javascript','svg':'image/svg+xml','woff2':'font/woff2'}[name.split('.').pop()]]]))
 const text = (value,max,optional=false) => {
   if (typeof value!=='string' || value.length>max || (!optional && !value.trim())) throw new Error('Check the required text and length.')
@@ -24,13 +24,13 @@ const text = (value,max,optional=false) => {
 }
 
 export async function serve({port=4317,home=root,parent=dirname(home),data=join(home,'.orbit'),
-  runtime,providers,execute=executeProvider,capacity=2,checkpointMs}={}) {
+  runtime,providers,execute=executeProvider,capacity='auto',checkpointMs}={}) {
+  validateWorkerLimit(capacity)
   const token=randomUUID()
   const installed=providers??(runtime===undefined?await detectProviders():{codex:runtime})
   const info=()=>describe(installed)
   let refreshing
   const available=id=>isProvider(id)&&canRun(id,installed[id])
-  if(!Number.isInteger(capacity)||capacity<1||capacity>4)throw new Error('Choose 1 to 4 workers.')
   let lock, db, ready=false, closing=false, checking=false
   const watchAbort=new AbortController()
   const server = createServer(route)
@@ -64,7 +64,7 @@ export async function serve({port=4317,home=root,parent=dirname(home),data=join(
   }
 
   function trigger(change){
-    if(!closing && dispatch(db,{change,runtime:installed}))pool.pump()
+    if(!closing && dispatch(db,{change,runtime:installed,admissionLimit:pool.admissionLimit()}))pool.pump()
   }
   const pool=createPool({db,parent,data,providers:installed,execute,capacity,checkpointMs,onFinish(m){
     if(m.runner==='scan' && m.status==='decision' && m.previous)trigger(m)
@@ -83,7 +83,7 @@ export async function serve({port=4317,home=root,parent=dirname(home),data=join(
 
   function change(path,body) {
     if(path==='/api/workers'){
-      if(![1,2,3,4].includes(body.limit))throw new Error('Choose 1 to 4 workers.')
+      validateWorkerLimit(body.limit)
       db.tx(()=>db.set('workers',String(body.limit)))
       pool.pump()
       return {ok:true}
@@ -128,7 +128,7 @@ export async function serve({port=4317,home=root,parent=dirname(home),data=join(
     if(path==='/api/missions'||path==='/api/context'){
       projectPath(db.project(body.project).path,parent)
       const preview=path==='/api/context'
-      const result=enqueue(db,installed,body,text,preview)
+      const result=enqueue(db,installed,body,text,preview,pool.admissionLimit())
       if(!preview&&body.runner!=='handoff')setImmediate(pool.pump)
       return result
     }
@@ -171,6 +171,10 @@ export async function serve({port=4317,home=root,parent=dirname(home),data=join(
       const url=new URL(req.url,origin)
       const path=url.pathname
       if (req.method==='GET') {
+        if(path==='/health'){
+          res.writeHead(200,{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'})
+          return res.end('Salience/2')
+        }
         if(staticFiles.has(path)){
           const [name,mime]=staticFiles.get(path)
           const content=readFileSync(join(root,'public',name))
@@ -183,7 +187,7 @@ export async function serve({port=4317,home=root,parent=dirname(home),data=join(
         }
         if (path==='/api/state') {
           if (url.searchParams.get('since')===String(db.revision) && req.headers['x-orbit-token']===token) return json(200,{same:true})
-          return json(200,{app:'Salience',release,token,workers:pool.limit(),automations:rules(db),revision:db.revision,agents:info(),version:installed.codex?.version||null,login:installed.codex?.login||'Unconfirmed',
+          return json(200,{app:'Salience',release,token,...pool.settings(),automations:rules(db),revision:db.revision,agents:info(),version:installed.codex?.version||null,login:installed.codex?.login||'Unconfirmed',
             runner:available(db.get('runner'))||db.get('runner')==='scan'?db.get('runner'):Object.keys(installed).find(available)||'scan',projects:watches(db),missions:db.list(),events:db.activity()})
         }
         const match=path.match(/^\/api\/missions\/(\d+)(\/export|\/patch)?$/)
@@ -222,7 +226,7 @@ export async function serve({port=4317,home=root,parent=dirname(home),data=join(
           return json(200,{ok:true})
         }
         if(path==='/api/shutdown') {
-          if (db.activeCount()) throw new Error('Stop the active or queued missions first.')
+          if (db.activeCount()) throw new Error('Stop the active or queued runs first.')
           json(200,{ok:true})
           return stop()
         }

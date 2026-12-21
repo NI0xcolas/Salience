@@ -9,17 +9,20 @@
   <link rel="icon" type="image/svg+xml" href="/salience.svg">
   <link rel="preload" href="/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/insights.css">
+  <link rel="stylesheet" href="/menus.css">
   <script type="module" src="/app.js"></script>
 </head>
 <body>
   <div id="workspace">
     <aside id="rail" aria-label="Workspace"></aside>
     <button id="shade" aria-label="Close navigation" data-do="rail"></button>
-    <main id="queue" aria-label="Mission list">
+    <main id="insights" aria-labelledby="insight-title" hidden></main>
+    <main id="queue" aria-label="Run list">
       <header id="list-head"></header>
       <div id="list"></div>
     </main>
-    <article id="inspector" aria-label="Mission detail">
+    <article id="inspector" aria-label="Run detail">
       <header id="tools"></header>
       <div id="detail"></div>
       <footer id="notes"></footer>
