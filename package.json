@@ -2,7 +2,7 @@
   "name": "salience-workspace",
   "private": true,
   "version": "0.6.0",
-  "description": "Compare Codex, Claude Code and Google Antigravity reviews in a local workspace.",
+  "description": "A local workspace for supervising coding agents across projects. Assign work to Codex, Claude Code and Google Antigravity, track progress, review evidence and decide what to accept.",
   "license": "Apache-2.0",
   "type": "module",
   "engines": { "node": ">=24" },

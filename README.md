@@ -1,41 +1,44 @@
 # <img src="public/salience.svg" width="40" alt=""> Salience
 
-Run checks on a local project, compare independent reviews from **Codex**, **Claude Code** and **Google Antigravity**, and decide which changes to accept. Start with local checks without signing in to a provider.
+**Salience is a local workspace for supervising coding agents across projects.**
 
-[Download ZIP](https://github.com/NI0xcolas/Salience/archive/refs/heads/main.zip) · [Launch](#launch-salience) · [Try your first run](#check-your-first-project) · [Shared spaces](#shared-spaces) · [Features](#features) · [Eval cards](#read-an-eval-card) · [Guide](docs/guide.md)
+Give **Codex**, **Claude Code** or **Google Antigravity** a task. See who is working, what needs your decision and which checks passed. Review proposed changes in an isolated copy before you decide what to apply.
+
+[**Fork Salience**](https://github.com/NI0xcolas/Salience/fork) · [Launch](#launch-salience) · [Try a local check](#check-your-first-project) · [Features](#features) · [Eval cards](#read-an-eval-card) · [Guide](docs/guide.md)
 
 ![Argus showing pending decisions and verification results in a local Salience workspace](docs/argus.png)
 
-## What’s new in 0.6
+## How it works
 
-- **Argus** brings open decisions, failed runs and missing evidence together. **Handle** reads the latest record and suggests a next step. **Ask Argus** answers guided questions from local records. Neither starts an agent or approves work.
-- **Team** lets you name departments and compare their recorded outcomes and median run times. Grouping a runner leaves its permissions unchanged.
-- **Performance** shows recorded durations, slow work and coverage. Older runs without timing stay out of duration calculations.
-- **Evals** lets you inspect recorded checks separately from your verdict. Changes to the supporting evidence can invalidate a previous review.
+1. **Assign work.** Choose a project and give an agent a read-only review or an isolated draft. Schedule recurring checks, set a run limit or ask a second agent for an independent review.
+2. **Supervise the team.** Open **Argus** for stalled work, open decisions and missing evidence. Use **Team** to group agents by department and **Performance** to spot slow runs.
+3. **Decide what ships.** Open the eval card to see the checks and supporting evidence. Answer questions in **Inbox**, request a follow-up or review a patch. Your verdict stays separate from the automated checks.
+
+Local checks work without a provider account. Agent runs use the provider you select and may send it project content. [Read about scope and privacy](docs/guide.md#scope-and-privacy).
 
 ## Launch Salience
 
-Install [Node.js 24 or newer](https://nodejs.org/en/download). On first launch, Salience checks its own folder and asks you to choose a default runner. Your work stays in a local database inside the Salience folder.
+### Windows
 
-**On Windows**
+Install [Node.js 24 or newer](https://nodejs.org/en/download) and keep the Salience folder in a permanent local location beside your projects.
 
-1. [Download the ZIP](https://github.com/NI0xcolas/Salience/archive/refs/heads/main.zip) and choose **Extract All**. Put the Salience folder beside the project folders you want to connect, outside OneDrive.
-2. Keep the extracted folder in a permanent location. Double-click **Install Salience.cmd** once. Windows builds a small launcher locally and creates a Start menu shortcut for your account.
-3. Next time, press the Windows key, type **Salience** and press Enter. The launcher starts the local server if needed and opens the browser. It does not start automatically at sign-in.
+1. [Fork this repository](https://github.com/NI0xcolas/Salience/fork). On your fork, choose **Code → Open with GitHub Desktop** and clone it to your computer.
+2. In the cloned folder, double-click **Install Salience.cmd**. Press **I** to start in **Inbox** or **A** to start in **Argus**. Salience opens in your browser and adds a shortcut to Windows Start.
+3. Pin **Salience** from Start to the taskbar. One click starts the local server if needed and opens your chosen page. To switch pages permanently, rerun the installer.
 
-The installer uses Windows PowerShell and the .NET Framework compiler. It needs no administrator access and makes no permanent execution policy change. For a portable launch, double-click **Open Salience.cmd** and keep its console open if one appears. To remove the shortcut, find Salience in Start, choose **Open file location** and delete the shortcut.
+The launcher runs on demand. Windows sign-in stays unchanged. While Salience is running you can also bookmark [Inbox](http://127.0.0.1:4317/) or [Argus](http://127.0.0.1:4317/#argus). After restarting your computer, use the shortcut first.
 
-**From a terminal**
+For a portable launch, double-click **Open Salience.cmd**. It builds the launcher on first use without adding a shortcut. If the launcher cannot be built, keep the fallback console open.
 
-```sh
-git clone https://github.com/NI0xcolas/Salience.git
-cd Salience
-npm start
-```
+### Other platforms
 
-Open **[127.0.0.1:4317](http://127.0.0.1:4317/)**. If you already extracted the ZIP, run `npm start` in that folder. No `npm install` step is needed.
+Fork the repository, clone your fork, then run `npm start` in the cloned folder with Node.js 24 or newer. Open [Salience](http://127.0.0.1:4317/). No dependency installation is required.
 
-Closing the tab leaves the server running. To stop it, finish or stop queued and active work, then choose **Settings → Stop server**.
+### First use and shutdown
+
+On first launch, Salience checks its own folder and asks you to choose a default runner. Records stay in a local database in the Salience folder. Closing the tab leaves the server running. After queued and active work finishes, choose **Settings → Stop server** to shut it down.
+
+The Windows installer uses PowerShell and the .NET Framework compiler. It requires no administrator access. To remove the shortcut, find Salience in Start, choose **Open file location** and delete the shortcut.
 
 ## Check your first project
 
@@ -121,7 +124,7 @@ Each run can send project content to the selected provider and use its allowance
 | Symptom | Try this |
 | --- | --- |
 | `node` is missing or the launcher closes | Run `node --version` in a new terminal. Install Node.js 24 or newer, then reopen the launcher. |
-| The browser can’t connect | Reopen Salience from Start, then try [127.0.0.1:4317](http://127.0.0.1:4317/). For startup diagnostics, run `npm start` from the Salience folder. |
+| The browser can’t connect | Reopen Salience from Start, then try [127.0.0.1:4317](http://127.0.0.1:4317/). If you moved the folder, remove the old Start shortcut and reinstall from the new location. |
 | An agent is missing or signed out | Local checks still work. Open **Settings → Agents**, sign in with the listed command, then select **Refresh connections**. Restart Salience if you changed your PATH. |
 | The wrong files were scanned | Check the selected project and **Evidence**. **Local inspector** compares files against a baseline. Choose **Integrity check** for file rules. |
 

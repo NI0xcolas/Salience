@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param(
     [switch] $Install,
+    [ValidateSet('Inbox','Argus')][string] $OpenTo = 'Inbox',
     [string] $Settings,
     [string] $Output
 )
@@ -26,7 +27,8 @@ try {
 }
 Write-Output "Built $Output"
 if ($Install) {
-    $process = Start-Process -FilePath $Output -ArgumentList '--install' -WindowStyle Hidden -PassThru -Wait
+    $option = if ($OpenTo -eq 'Argus') { '--install-argus' } else { '--install' }
+    $process = Start-Process -FilePath $Output -ArgumentList $option -WindowStyle Hidden -PassThru -Wait
     if ($process.ExitCode -ne 0) { throw 'Could not install the shortcut. Check for an existing Salience shortcut pointing to another folder and check Start menu permissions.' }
     Write-Output 'Installed Salience for the current user in the Start menu.'
 }

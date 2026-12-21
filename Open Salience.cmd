@@ -1,12 +1,17 @@
 @echo off
 setlocal DisableDelayedExpansion
 title Salience
+if not exist "%~dp0Salience.exe" if exist "%~dp0windows\Build.ps1" (
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0windows\Build.ps1"
+  if errorlevel 1 goto portable
+)
 if exist "%~dp0Salience.exe" (
   start "" "%~dp0Salience.exe"
   exit /b 0
 )
+:portable
 if not exist "%~dp0open.mjs" (
-  echo Open this launcher from the extracted Salience folder alongside open.mjs.
+  echo Open this launcher from the Salience checkout alongside open.mjs.
   pause
   exit /b 1
 )

@@ -102,7 +102,7 @@ internal static class Launcher
         }
     }
 
-    private static void Install()
+    private static void Install(bool argus)
     {
         string folder = Environment.GetFolderPath(Environment.SpecialFolder.Programs);
         if (String.IsNullOrEmpty(folder)) throw new DirectoryNotFoundException("Windows could not locate the Start menu.");
@@ -113,9 +113,9 @@ internal static class Launcher
         if (File.Exists(link) && !String.Equals((string)shortcut.TargetPath, exe, StringComparison.OrdinalIgnoreCase))
             throw new IOException("An existing Salience shortcut points elsewhere. Rename it before installing.");
         shortcut.TargetPath = exe;
-        shortcut.Arguments = "";
+        shortcut.Arguments = argus ? "--argus" : "";
         shortcut.WorkingDirectory = Root;
-        shortcut.Description = "Open Salience";
+        shortcut.Description = argus ? "Open Argus in Salience" : "Open Salience Inbox";
         shortcut.IconLocation = exe + ",0";
         shortcut.Save();
         if (!File.Exists(link)) throw new IOException("Windows did not save the shortcut.");
@@ -128,16 +128,24 @@ internal static class Launcher
         {
             if (args.Length > 1) return 2;
             string option = args.Length == 0 ? "" : args[0];
-            if (option == "--install") { Install(); return 0; }
+            if (option == "--install" || option == "--install-argus")
+            {
+                Install(option == "--install-argus");
+                return 0;
+            }
             if (option == "--check") return Ready() ? 0 : 1;
-            if (option != "" && option != "--start-only") return 2;
+            if (option != "" && option != "--argus" && option != "--start-only") return 2;
             StartServer();
-            if (option == "") Process.Start(new ProcessStartInfo(Url) { UseShellExecute = true });
+            if (option != "--start-only")
+            {
+                string page = option == "--argus" ? Url + "#argus" : Url;
+                Process.Start(new ProcessStartInfo(page) { UseShellExecute = true });
+            }
             return 0;
         }
         catch (Exception error)
         {
-            if (args.Length == 0) MessageBox.Show(error.Message, "Salience", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            if (args.Length == 0 || args[0] == "--argus") MessageBox.Show(error.Message, "Salience", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
         }
     }
